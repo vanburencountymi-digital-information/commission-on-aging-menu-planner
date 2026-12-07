@@ -1,3 +1,4 @@
+import NutritionReadiness from '../../pages/NutritionReadiness';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import Sidebar from './Sidebar';
@@ -29,6 +30,7 @@ export default function AppShell() {
           <Route path="/kitchen"         element={<KitchenView />} />
 
           {/* Planner routes — redirect kitchen staff away */}
+          <Route path="/readiness" element={isKitchen ? <Navigate to="/kitchen" replace /> : <NutritionReadiness />} />
           <Route path="/recipes"         element={isKitchen ? <Navigate to="/kitchen" replace /> : <RecipeList />} />
           <Route path="/recipes/new"     element={isKitchen ? <Navigate to="/kitchen" replace /> : <RecipeEditor />} />
           <Route path="/recipes/:id"     element={isKitchen ? <Navigate to="/kitchen" replace /> : <RecipeDetail />} />

@@ -16,7 +16,7 @@ const LABEL_COLOR = {
 
 export default function NutrientBar({
   label, unit, target, targetType, actual, pct, status,
-  contributor,
+  contributor, included_recipes,
   // Optional: explanation from Claude
   explanation, suggestions,
 }) {
@@ -24,7 +24,8 @@ export default function NutrientBar({
   const barPct        = Math.min(pct ?? 0, 100);
   const displayActual = typeof actual === 'number' ? Math.round(actual * 10) / 10 : actual;
   const hasExplain    = explanation || (suggestions?.length > 0);
-  const isFlagged     = status !== 'ok';
+  const comparable = actual != null && status !== 'partial';
+  const isFlagged = comparable && status !== 'ok';
 
   return (
     <div className="mb-3">
@@ -43,17 +44,24 @@ export default function NutrientBar({
           )}
         </span>
         <span className={LABEL_COLOR[status] ?? 'text-gray-500'}>
-          {displayActual} {unit} {targetType === 'min' ? `/ ≥${target}` : `/ ≤${target}`} {unit}
+          {actual == null ? 'Nutrition unavailable' : comparable ? `${displayActual} ${unit} / ${targetType === 'min' ? '≥' : '≤'}${target} ${unit}` : `${displayActual} ${unit} (partial)`}
         </span>
       </div>
-      <div className="h-1.5 bg-gray-200 rounded-full overflow-hidden">
+      {comparable && <div className="h-1.5 bg-gray-200 rounded-full overflow-hidden">
         <div
           className={`h-full rounded-full transition-all duration-300 ${STATUS_COLOR[status] ?? 'bg-gray-400'}`}
           style={{ width: `${barPct}%` }}
         />
-      </div>
+      </div>}
       {contributor && (
         <p className="text-[10px] text-gray-400 mt-0.5">mostly from {contributor}</p>
+      )}
+
+      {!!included_recipes?.length && (
+        <details className="text-xs text-gray-600 mt-1">
+          <summary>Contributing recipes ({included_recipes.length})</summary>
+          <p className="mt-1">{included_recipes.join(', ')}</p>
+        </details>
       )}
 
       {/* Explanation panel */}

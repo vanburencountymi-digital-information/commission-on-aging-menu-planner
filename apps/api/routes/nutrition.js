@@ -1,3 +1,4 @@
+import { loadReadiness, validateReadinessRange } from '../services/nutritionReadiness.js';
 import { Router } from 'express';
 import sql from '../db/client.js';
 import { requireAuth } from '../middleware/requireAuth.js';
@@ -7,6 +8,11 @@ import { calculateNutrition, checkDRICompliance } from '../services/compliance.j
 import { selectBestFdcMatch } from '../services/ai.js';
 
 const router = Router();
+router.get('/readiness', requireAuth('NUTRITION_MANAGER','ADMIN','DIETITIAN'), async (req,res) => {
+  const {from,to}=req.query;
+  if(!validateReadinessRange(from,to))return res.status(400).json({error:'Choose valid start/end dates within a 92-day range.'});
+  try {res.json(await loadReadiness(sql,from,to));} catch(error){console.error(error);res.status(500).json({error:'Could not load readiness checks.'});}
+});
 
 // GET /api/nutrition/usda/search?q=
 // [NUTRITION_MANAGER, ADMIN] Proxy to USDA FoodData Central. Used by the recipe editor to

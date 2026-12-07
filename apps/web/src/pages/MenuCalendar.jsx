@@ -1,3 +1,4 @@
+import RestrictionBuilder from '../components/calendar/RestrictionBuilder';
 import { useState, useEffect, Component } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { menusApi } from '../lib/api';
@@ -43,6 +44,7 @@ export default function MenuCalendar() {
   const [generateConfirm, setGenerateConfirm] = useState(false);
   const [notesDraft, setNotesDraft] = useState('');
   const [notesSaving, setNotesSaving] = useState(false);
+  const [notesError, setNotesError] = useState('');
   const [notesSaved, setNotesSaved] = useState(false);
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -74,11 +76,14 @@ export default function MenuCalendar() {
   async function handleNotesSave() {
     if (notesDraft === (menu?.planning_notes ?? '')) return;
     setNotesSaving(true);
+    setNotesError('');
     setNotesSaved(false);
     try {
       await updateNotes.mutateAsync(notesDraft || null);
       setNotesSaved(true);
       setTimeout(() => setNotesSaved(false), 2000);
+    } catch (error) {
+      setNotesError(error.response?.data?.error ?? 'Could not save notes. Your changes are still here; try again.');
     } finally {
       setNotesSaving(false);
     }
@@ -355,7 +360,7 @@ export default function MenuCalendar() {
           <div className="px-6 py-2 border-b bg-amber-50 flex-shrink-0">
             <label className="block text-xs font-semibold text-amber-800 mb-1">
               Vendor constraints &amp; planning notes
-              <span className="font-normal text-amber-600 ml-1">— injected into all AI suggestions for this menu</span>
+              <span className="font-normal text-amber-600 ml-1">— use one “No ingredient” restriction per line to flag possible conflicts</span>
             </label>
             <textarea
               className="w-full text-sm border border-amber-200 rounded px-2 py-1 bg-white resize-none focus:outline-none focus:ring-1 focus:ring-amber-400"
@@ -365,6 +370,9 @@ export default function MenuCalendar() {
               onChange={e => setNotesDraft(e.target.value)}
               onBlur={handleNotesSave}
             />
+            <RestrictionBuilder notes={notesDraft} onChange={setNotesDraft} />
+            <button type="button" onClick={handleNotesSave} disabled={notesSaving || notesDraft === (menu?.planning_notes ?? '')} className="mt-2 rounded bg-amber-800 px-3 py-1.5 text-xs text-white disabled:opacity-50">Save notes</button>
+            {notesError && <p role="alert" className="text-xs text-red-700 mt-1">{notesError}</p>}
             {notesSaving && <p className="text-xs text-amber-600 mt-0.5">Saving…</p>}
             {notesSaved && <p className="text-xs text-emerald-600 mt-0.5">Saved</p>}
           </div>

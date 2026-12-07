@@ -1,4 +1,7 @@
+import DietaryFilter from '../components/recipes/DietaryFilter';
 import { useState } from 'react';
+import { hasDietaryFilter, matchesDietaryFilter } from '../lib/dietary';
+import DietaryLabels from '../components/recipes/DietaryLabels';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Search, Sparkles, Tag, CheckSquare, Square, X, Upload, ChevronDown, ChevronRight, Clock } from 'lucide-react';
@@ -71,6 +74,7 @@ export default function RecipeList() {
   const [category, setCategory]     = useState('');
   const [protein, setProtein]       = useState('');
   const [season, setSeason]         = useState('');
+  const [dietary, setDietary] = useState('');
   const [showWizard, setShowWizard]         = useState(false);
   const [showImport, setShowImport]         = useState(false);
   const [showPending, setShowPending]       = useState(true);
@@ -80,7 +84,7 @@ export default function RecipeList() {
 
   const canEdit = ['NUTRITION_MANAGER', 'ADMIN'].includes(user?.role);
 
-  const { data: recipes = [], isLoading } = useQuery({
+  const { data: recipes = [], isLoading, isError: recipesError, refetch: retryRecipes } = useQuery({
     queryKey: ['recipes'],
     queryFn: () => recipesApi.list(),
   });
@@ -104,6 +108,7 @@ export default function RecipeList() {
   });
 
   const filtered = recipes.filter(r => {
+    if (!matchesDietaryFilter(r, dietary)) return false;
     if (search && !r.name.toLowerCase().includes(search.toLowerCase())) return false;
     if (category && r.category !== category) return false;
     if (protein && r.protein_group !== protein) return false;
@@ -234,9 +239,10 @@ export default function RecipeList() {
             ))}
           </select>
         ))}
-        {(search || category || protein || season) && (
+        <DietaryFilter value={dietary} onChange={setDietary} recipes={recipes} />
+        {(search || category || protein || season || hasDietaryFilter(dietary)) && (
           <button
-            onClick={() => { setSearch(''); setCategory(''); setProtein(''); setSeason(''); }}
+            onClick={() => { setSearch(''); setCategory(''); setProtein(''); setSeason(''); setDietary(''); }}
             className="text-xs text-blue-600 hover:underline"
           >
             Clear
@@ -313,9 +319,12 @@ export default function RecipeList() {
       <div className="flex-1 overflow-y-auto">
         {isLoading && <p className="p-6 text-sm text-gray-400">Loading…</p>}
 
-        {!isLoading && filtered.length === 0 && (
+        {recipesError && <div role="alert" className="p-6 text-sm text-red-700">Could not load recipes. Your filters are preserved. <button type="button" onClick={() => retryRecipes()} className="underline">Try again</button></div>}
+        {!recipesError && !isLoading && filtered.length === 0 && (
           <div className="flex flex-col items-center justify-center h-48 text-gray-400">
-            <p className="text-sm">No recipes match your filters.</p>
+            <p className="text-sm text-gray-700">No recipes match your filters.</p>
+            <p className="text-xs mt-2 max-w-sm text-center">Try fewer filters, or choose “Needs review” to find recipes without a saved declaration.</p>
+            <button onClick={() => { setSearch(''); setCategory(''); setProtein(''); setSeason(''); setDietary(''); }} className="mt-3 text-sm text-blue-700 underline">Reset all filters</button>
           </div>
         )}
 
@@ -368,6 +377,7 @@ export default function RecipeList() {
                           </span>
                         )}
                       </span>
+                      <DietaryLabels recipe={r} />
                     </td>
                     <td className="px-4 py-2.5">
                       <span className={`text-xs px-2 py-0.5 rounded-full ${CAT_COLOR[r.category] ?? 'bg-gray-100 text-gray-600'}`}>

@@ -8,6 +8,10 @@
   "scripts": {
     "dev:api": "npm run dev --workspace=apps/api",
     "dev:web": "npm run dev --workspace=apps/web",
-    "install:all": "npm install"
+    "install:all": "npm install",
+    "test:dietary": "node --test tests/dietary.test.mjs tests/menuNutrition.test.mjs tests/readiness.test.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.15"
   }
 }

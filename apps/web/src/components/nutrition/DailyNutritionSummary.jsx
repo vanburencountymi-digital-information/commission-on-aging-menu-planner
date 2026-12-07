@@ -5,7 +5,7 @@ import NutrientBar from './NutrientBar';
 // Per-day DRI breakdown shown beneath the DayEditor. Refreshes automatically
 // whenever an item is added or removed (DayEditor invalidates ['day-nutrition']).
 export default function DailyNutritionSummary({ menuId, dayId }) {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['day-nutrition', dayId],
     queryFn: () => menusApi.getDayNutrition(menuId, dayId),
     enabled: !!menuId && !!dayId,
@@ -32,6 +32,11 @@ export default function DailyNutritionSummary({ menuId, dayId }) {
       <div className="flex-1 overflow-y-auto px-4 py-3">
         {isLoading && <p className="text-xs text-gray-400">Loading…</p>}
 
+        {isError && !data && (
+          <p className="text-xs text-red-700" role="alert">Could not load daily nutrition.{' '}
+            <button type="button" className="underline" onClick={() => refetch()}>Try again</button>
+          </p>
+        )}
         {data && data.items_count === 0 && (
           <p className="text-xs text-gray-400">
             No items yet — add recipes above to see this day's nutrition.
@@ -40,13 +45,16 @@ export default function DailyNutritionSummary({ menuId, dayId }) {
 
         {data && data.items_count > 0 && (
           <>
-            {data.unlinked_count > 0 && (
+            {data.recipes_included?.length > 0 && <p className="text-xs mb-2">Included recipes: {data.recipes_included.join(', ')}</p>}
+            {data.partial && (
               <p className="text-xs text-gray-500 bg-gray-100 rounded px-2 py-1 mb-2">
-                {data.unlinked_count} recipe{data.unlinked_count !== 1 ? 's' : ''} missing
-                nutrition data — totals below are partial.
+                {data.recipes_included?.length ? 'Some nutrition values are missing. Totals are partial.' : 'Nutrition unavailable for these menu items.'}
               </p>
             )}
 
+            {!!data.recipes_without_nutrition?.length && (
+              <p className="text-xs text-gray-600 mb-2">Missing nutrition: {data.recipes_without_nutrition.join(', ')}</p>
+            )}
             {biggestGap && (
               <p className="text-xs text-amber-600 mb-2">
                 Biggest gap: {biggestGap.label} at{' '}
@@ -54,7 +62,7 @@ export default function DailyNutritionSummary({ menuId, dayId }) {
               </p>
             )}
 
-            {data.compliance.map(row => (
+            {!!data.recipes_included?.length && data.compliance.map(row => (
               <NutrientBar
                 key={row.nutrient}
                 {...row}

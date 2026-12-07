@@ -87,6 +87,8 @@ export const helpApi = {
 };
 
 export const recipesApi = {
+  readiness: (from,to) => http.get('/api/nutrition/readiness',{params:{from,to}}).then(r=>r.data),
+  reviewDietary: (id, data) => http.put(`/api/recipes/${id}/dietary`, data).then(r => r.data),
   list:           (params)          => http.get('/api/recipes', { params }).then(r => r.data),
   get:            (id)              => http.get(`/api/recipes/${id}`).then(r => r.data),
   scale:          (id, n)           => http.get(`/api/recipes/${id}/scale/${n}`).then(r => r.data),

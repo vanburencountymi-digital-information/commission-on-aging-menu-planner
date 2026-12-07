@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import DietaryReview from '../components/recipes/DietaryReview';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Edit2, FileText, RefreshCw, CheckCircle, AlertTriangle } from 'lucide-react';
 import { recipesApi } from '../lib/api';
@@ -24,6 +25,7 @@ function fmtQty(val) {
 export default function RecipeDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const { user } = useAuth();
   const qc = useQueryClient();
   const [scale, setScale] = useState(100);
@@ -41,6 +43,12 @@ export default function RecipeDetail() {
     queryKey: ['recipe', id],
     queryFn: () => recipesApi.get(id),
   });
+
+  useEffect(() => {
+    if (recipe && hash === '#recipe-ingredients') {
+      document.getElementById('recipe-ingredients')?.scrollIntoView({ block: 'start' });
+    }
+  }, [recipe, hash]);
 
   const { data: scaled } = useQuery({
     queryKey: ['recipe-scale', id, scale],
@@ -188,7 +196,7 @@ export default function RecipeDetail() {
         </div>
 
         {/* Ingredients */}
-        <div className="mb-6">
+        <div id="recipe-ingredients" className="mb-6">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-sm font-semibold text-gray-800">Ingredients</h2>
             <div className="flex items-center gap-2 flex-wrap justify-end">
@@ -268,6 +276,8 @@ export default function RecipeDetail() {
           )}
         </div>
 
+        <DietaryReview key={`${recipe.id}-${recipe.dietary_version}`} recipe={recipe} canReview={canEdit} />
+
         {/* Nutrition (per serving) — pulls from cached nutrition_profile.
             Per-recipe values shown as a plain table (no DRI bars) — a single
             recipe isn't meant to hit per-meal compliance targets on its own. */}
@@ -283,12 +293,15 @@ export default function RecipeDetail() {
 
           {nutritionError?.response?.status === 404 ? (
             <p className="text-sm text-gray-500 border rounded-lg p-4 bg-gray-50">
-              Nutrition not calculated yet — click <strong>Recalc Nutrition</strong> above to generate values from the linked USDA ingredients.
+              Nutrition unavailable — click <strong>Recalc Nutrition</strong> above to generate values from the linked USDA ingredients.
             </p>
+          ) : nutritionError ? (
+            <p role="alert" className="text-sm text-red-700">Could not load nutrition information.</p>
           ) : !nutrition ? (
             <p className="text-sm text-gray-400">Loading nutrition…</p>
           ) : (
             <>
+              {nutrition.coverage_verified === false && <p className="text-xs text-amber-700 mb-2">Recalculate to confirm nutrition coverage for this recipe.</p>}
               {(() => {
                 const unlinked = (recipe.ingredients ?? []).filter(i => !i.usda_fdc_id).length;
                 return unlinked > 0 ? (
@@ -315,7 +328,7 @@ export default function RecipeDetail() {
                   <div key={label} className="flex justify-between py-1.5 border-b border-gray-100 last:border-b-0">
                     <span className="text-gray-600">{label}</span>
                     <span className="text-gray-800 tabular-nums">
-                      {value != null ? `${Math.round(Number(value) * 10) / 10} ${unit}` : '—'}
+                      {value != null && !(Number(value) === 0 && nutrition.coverage_verified === false) ? `${Math.round(Number(value) * 10) / 10} ${unit}` : 'Nutrition unavailable'}
                     </span>
                   </div>
                 ))}

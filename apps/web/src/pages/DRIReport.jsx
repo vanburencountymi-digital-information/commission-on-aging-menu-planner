@@ -22,8 +22,8 @@ function dayOverallStatus(compliance) {
 
 function DayRow({ day }) {
   const [open, setOpen] = useState(false);
-  const hasData = Object.values(day.totals).some(v => v > 0);
-  const status = hasData ? dayOverallStatus(day.compliance) : null;
+  const hasData = day.recipes_included?.length > 0;
+  const status = hasData && !day.partial ? dayOverallStatus(day.compliance) : null;
 
   // Biggest gap = the min-target nutrient furthest below 100% of its target.
   const biggestGap = hasData
@@ -52,13 +52,15 @@ function DayRow({ day }) {
             {status === 'ok' ? 'Compliant' : status === 'warning' ? 'Warning' : 'Non-compliant'}
           </span>
         )}
-        {!hasData && !day.is_holiday && (
-          <span className="text-xs text-gray-400">No items</span>
+        {(!hasData || day.partial) && !day.is_holiday && (
+          <span className="text-xs text-gray-400">{hasData ? 'Partial nutrition' : day.items_count ? 'Nutrition unavailable' : 'No items'}</span>
         )}
       </button>
 
-      {open && hasData && (
+      {open && day.items_count > 0 && (
         <div className="px-4 pb-3 pt-1 border-t bg-gray-50">
+          {hasData && <p className="text-xs mb-2">Included recipes: {day.recipes_included.join(', ')}</p>}
+          {day.partial && hasData && <p className="text-xs text-amber-700 mb-2">Partial totals</p>}
           {day.recipes_without_nutrition?.length > 0 && (
             <p className="text-xs text-amber-600 mb-2">
               Missing nutrition data: {day.recipes_without_nutrition.join(', ')}
@@ -76,7 +78,7 @@ function DayRow({ day }) {
         </div>
       )}
 
-      {open && !hasData && (
+      {open && !day.items_count && (
         <div className="px-4 py-2 border-t bg-gray-50">
           <p className="text-xs text-gray-400">No menu items for this day.</p>
         </div>
@@ -156,10 +158,15 @@ export default function DRIReport() {
             <div className="px-4 py-3 border-b">
               <h2 className="text-sm font-semibold text-gray-800">Monthly Averages</h2>
               <p className="text-xs text-gray-500 mt-0.5">
-                {nutrition.days.filter(d => !d.is_holiday && Object.values(d.totals).some(v => v > 0)).length} active days
+                {nutrition.monthly_coverage?.days_with_nutrition ?? 0} days with nutrition
               </p>
             </div>
             <div className="flex-1 overflow-y-auto px-4 py-3">
+              {nutrition.monthly_coverage?.partial && <p className="text-xs text-amber-700 mb-2">Partial averages. Each nutrient uses days with values available.</p>}
+              {!!nutrition.monthly_coverage?.recipes_included.length && <details className="text-xs mb-3">
+                <summary>Included recipes ({nutrition.monthly_coverage.recipes_included.length})</summary>
+                <p>{nutrition.monthly_coverage.recipes_included.join(', ')}</p>
+              </details>}
               {nutrition.monthly_compliance.map(row => (
                 <NutrientBar key={row.nutrient} {...row} />
               ))}

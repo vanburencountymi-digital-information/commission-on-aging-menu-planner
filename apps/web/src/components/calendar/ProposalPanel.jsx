@@ -14,25 +14,25 @@ const MEAL_CHIP = {
 };
 
 export default function ProposalPanel({ proposal, menuId, menuDays, onClose }) {
-  if (!proposal?.days?.length) {
+  const qc = useQueryClient();
+  const [accepted, setAccepted]   = useState(new Set());
+  const [skipped, setSkipped]     = useState(new Set());
+  const [accepting, setAccepting] = useState(new Set());
+  const [errors, setErrors]       = useState({});
+  if (!Array.isArray(proposal?.days) || !proposal.days.length) {
     return (
       <aside className="w-96 flex-shrink-0 border-l bg-white flex flex-col h-full shadow-xl overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b bg-violet-50 flex-shrink-0">
           <h2 className="text-sm font-semibold text-violet-900">AI Menu Proposal</h2>
           <button onClick={onClose} className="text-violet-400 hover:text-violet-600"><X size={16} /></button>
         </div>
+        <CompletenessReview results={proposal?.completeness} />
         <div className="flex-1 flex items-center justify-center p-6 text-center text-sm text-gray-400">
           No suggestions were returned. Try generating again.
         </div>
       </aside>
     );
   }
-  const qc = useQueryClient();
-  const [accepted, setAccepted]   = useState(new Set());
-  const [skipped, setSkipped]     = useState(new Set());
-  const [accepting, setAccepting] = useState(new Set());
-  const [errors, setErrors]       = useState({});
-
   // `?? []` only catches null/undefined — coerce non-arrays too so a malformed
   // proposal can never crash days.every() / days.map() inside the error boundary.
   const days = Array.isArray(proposal?.days) ? proposal.days : [];
@@ -116,6 +116,8 @@ export default function ProposalPanel({ proposal, menuId, menuDays, onClose }) {
           </p>
         </div>
       )}
+
+      <CompletenessReview results={proposal.completeness} />
 
       {/* Day list */}
       <div className="flex-1 overflow-y-auto divide-y">
@@ -228,5 +230,24 @@ function DayCard({ day, isAccepted, isSkipped, isAccepting, error, onAccept, onS
         </div>
       )}
     </div>
+  );
+}
+
+function CompletenessReview({ results }) {
+  return (
+      <section aria-label="Meal completeness review" className="border-b bg-amber-50 p-3 text-xs">
+        <h3 className="font-semibold text-amber-900">Meal component review</h3>
+        <p className="mt-1 text-gray-600">Checks entrée, grain, vegetable, fruit, bread, and milk. This does not establish nutritional compliance.</p>
+        {!Array.isArray(results) || results.length === 0 ? <p className="mt-2">Component results are unavailable. Review each day manually.</p> :
+          <details className="mt-2" open>
+            <summary className="cursor-pointer font-medium">{results.filter(row => row.missing_components?.length > 0).length} days need component review</summary>
+            <ul className="mt-2 max-h-36 overflow-y-auto space-y-1">
+              {results.map(row => <li key={row.service_date}>
+                <strong>{row.service_date}</strong>: {Array.isArray(row.missing_components) ? (row.missing_components.length ? `Missing ${row.missing_components.join(', ')}` : 'All six components identified') : 'Review needed'}
+              </li>)}
+            </ul>
+          </details>}
+      </section>
+
   );
 }

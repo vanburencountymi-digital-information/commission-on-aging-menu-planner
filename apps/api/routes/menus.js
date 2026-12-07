@@ -1,3 +1,5 @@
+import { restrictionWarnings } from '../services/menuDietary.js';
+import { summarizeNutrition, nutritionRows, monthlyNutrition } from '../services/nutritionCoverage.js';
 import { Router } from 'express';
 import sql from '../db/client.js';
 import { requireAuth } from '../middleware/requireAuth.js';
@@ -95,7 +97,8 @@ router.get('/:id', async (req, res) => {
 
     const items = days.length > 0
       ? await sql`
-          SELECT mdi.*, r.name AS recipe_name, r.category, r.protein_group
+          SELECT mdi.*, r.name AS recipe_name, r.category, r.protein_group, r.pork_status, r.fish_status, r.custom_dietary, r.dietary_reviewed_at,
+                 ARRAY(SELECT ri.ingredient_name FROM recipe_ingredients ri WHERE ri.recipe_id = r.id) AS ingredient_names
           FROM menu_day_items mdi
           JOIN recipes r ON r.id = mdi.recipe_id
           WHERE mdi.menu_day_id = ANY(${days.map(d => d.id)})
@@ -123,8 +126,9 @@ router.get('/:id', async (req, res) => {
       ...menu,
       days: days.map(d => ({
         ...d,
-        items: byDay[d.id] ?? [],
+        items: (byDay[d.id] ?? []).map(({ ingredient_names, ...item }) => item),
         conflicts: conflictsByDay[d.id] ?? [],
+        dietary_warnings: restrictionWarnings(menu.planning_notes, byDay[d.id] ?? []),
       })),
     });
   } catch (err) {
@@ -405,39 +409,13 @@ router.get('/:id/days/:dayId/nutrition', async (req, res) => {
       : [];
     const byRecipe = Object.fromEntries(profiles.map(p => [p.recipe_id, p]));
 
-    const KEYS = ['calories_kcal','protein_g','fat_total_g','carbohydrate_g','sat_fat_g',
-                  'sodium_mg','fiber_g','calcium_mg','vitamin_d_mcg','vitamin_c_mg','potassium_mg'];
-
-    const totals = Object.fromEntries(KEYS.map(k => [k, 0]));
-    const topByKey = {}; // nutrient key -> { recipe_name, value }
-    const missing = [];
-
-    for (const item of items) {
-      const p = byRecipe[item.recipe_id];
-      if (!p) { missing.push(item.recipe_name); continue; }
-      for (const k of KEYS) {
-        const v = Number(p[k] ?? 0);
-        totals[k] += v;
-        if (v > 0 && (!topByKey[k] || v > topByKey[k].value)) {
-          topByKey[k] = { recipe_name: item.recipe_name, value: v };
-        }
-      }
-    }
-
-    const top_contributors = Object.fromEntries(
-      KEYS.map(k => [k, topByKey[k]?.recipe_name ?? null])
-    );
-
+    const summary = summarizeNutrition(items, byRecipe);
     res.json({
       menu_day_id: day.id,
       service_date: day.service_date,
       is_holiday: day.is_holiday,
-      items_count: items.length,
-      unlinked_count: missing.length,
-      recipes_without_nutrition: missing,
-      totals,
-      compliance: checkDRICompliance(totals),
-      top_contributors,
+      ...summary,
+      compliance: nutritionRows(summary, checkDRICompliance),
     });
   } catch (err) {
     console.error('Day nutrition failed:', err);
@@ -472,42 +450,20 @@ router.get('/:id/nutrition', async (req, res) => {
       : [];
     const byRecipe = Object.fromEntries(profiles.map(p => [p.recipe_id, p]));
 
-    const KEYS = ['calories_kcal','protein_g','fat_total_g','carbohydrate_g','sat_fat_g',
-                  'sodium_mg','fiber_g','calcium_mg','vitamin_d_mcg','vitamin_c_mg','potassium_mg'];
-
     const itemsByDay = {};
     for (const item of items) (itemsByDay[item.menu_day_id] ??= []).push(item);
 
     const dayResults = days.map(day => {
-      const dayItems = itemsByDay[day.id] ?? [];
-      const totals = Object.fromEntries(KEYS.map(k => [k, 0]));
-      const missing = [];
-
-      for (const item of dayItems) {
-        const p = byRecipe[item.recipe_id];
-        if (!p) { missing.push(item.recipe_name); continue; }
-        for (const k of KEYS) totals[k] += Number(p[k] ?? 0);
-      }
-
+      const summary = summarizeNutrition(itemsByDay[day.id] ?? [], byRecipe);
       return {
         menu_day_id: day.id,
         service_date: day.service_date,
         is_holiday: day.is_holiday,
-        totals,
-        compliance: checkDRICompliance(totals),
-        recipes_without_nutrition: missing,
+        ...summary,
+        compliance: nutritionRows(summary, checkDRICompliance),
       };
     });
-
-    // Monthly average across non-holiday days with items
-    const activeDays = dayResults.filter(d => !d.is_holiday && Object.values(d.totals).some(v => v > 0));
-    const avgTotals = Object.fromEntries(KEYS.map(k => [k, 0]));
-    if (activeDays.length > 0) {
-      for (const d of activeDays)
-        for (const k of KEYS) avgTotals[k] += d.totals[k];
-      for (const k of KEYS)
-        avgTotals[k] = Math.round((avgTotals[k] / activeDays.length) * 100) / 100;
-    }
+    const monthly = monthlyNutrition(dayResults);
 
     res.set('Cache-Control', 'no-store');
     res.json({
@@ -515,8 +471,9 @@ router.get('/:id/nutrition', async (req, res) => {
       year: menu.year,
       month: menu.month,
       days: dayResults,
-      monthly_average: avgTotals,
-      monthly_compliance: checkDRICompliance(avgTotals),
+      monthly_average: monthly.totals,
+      monthly_compliance: nutritionRows(monthly, checkDRICompliance),
+      monthly_coverage: monthly,
     });
   } catch (err) {
     console.error(err);
@@ -534,7 +491,7 @@ router.get('/:id/nutrition/explain', requireAuth('NUTRITION_MANAGER', 'DIETITIAN
     res.json(result);
   } catch (err) {
     // Surface friendly errors to the UI (no data, all compliant, etc.)
-    if (err.message.includes('No nutrition data') ||
+    if (err.message.includes('Nutrition data is missing or incomplete') ||
         err.message.includes('All nutrients') ||
         err.message.includes('ANTHROPIC_API_KEY')) {
       return res.status(400).json({ error: err.message });
@@ -592,7 +549,7 @@ router.get('/published/current', async (req, res) => {
     `;
     const items = days.length > 0
       ? await sql`
-          SELECT mdi.*, r.name AS recipe_name, r.category, r.protein_group, r.servings
+          SELECT mdi.*, r.name AS recipe_name, r.category, r.protein_group, r.pork_status, r.fish_status, r.custom_dietary, r.dietary_reviewed_at, r.base_servings AS servings
           FROM menu_day_items mdi
           JOIN recipes r ON r.id = mdi.recipe_id
           WHERE mdi.menu_day_id = ANY(${days.map(d => d.id)})
@@ -690,21 +647,9 @@ router.get('/:id/review-summary', requireAuth('DIETITIAN', 'ADMIN'), aiLightLimi
       : [];
     const byRecipe = Object.fromEntries(profiles.map(p => [p.recipe_id, p]));
 
-    const KEYS = ['calories_kcal','protein_g','fat_total_g','carbohydrate_g','sat_fat_g',
-                  'sodium_mg','fiber_g','calcium_mg','vitamin_d_mcg','vitamin_c_mg','potassium_mg'];
-
     const nutritionDays = days.map(day => {
-      const dayItems = byDay[day.id] ?? [];
-      const totals = Object.fromEntries(KEYS.map(k => [k, 0]));
-      for (const item of dayItems) {
-        const p = byRecipe[item.recipe_id];
-        if (p) for (const k of KEYS) totals[k] += Number(p[k] ?? 0);
-      }
-      return {
-        ...day,
-        totals,
-        compliance: checkDRICompliance(totals),
-      };
+      const summary = summarizeNutrition(byDay[day.id] ?? [], byRecipe);
+      return { ...day, ...summary, compliance: nutritionRows(summary, checkDRICompliance) };
     });
 
     // Load unresolved conflicts
