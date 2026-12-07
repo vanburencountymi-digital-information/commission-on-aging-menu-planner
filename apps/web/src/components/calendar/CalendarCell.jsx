@@ -7,6 +7,14 @@ export default function CalendarCell({ dateStr, menuDay, inMonth, isSelected, on
   const hotItems  = menuDay?.items?.filter(i => i.meal_type === 'HOT')  ?? [];
   const coldItems = menuDay?.items?.filter(i => i.meal_type === 'COLD') ?? [];
   const conflicts = menuDay?.conflicts ?? [];
+  const dietaryWarnings = menuDay?.dietary_warnings ?? [];
+  const hasDietaryConflict = dietaryWarnings.some(warning => warning.evidence);
+  // Sides and breads normally stay out of the compact calendar, but show
+  // any that caused a dietary warning so staff can see its source.
+  const conflictingExtras = (menuDay?.items ?? []).filter(item =>
+    !['HOT', 'COLD'].includes(item.meal_type) &&
+    dietaryWarnings.some(warning => warning.evidence && warning.recipe_id === item.recipe_id)
+  );
 
   // Show snowflake when there are frozen servings available (prepared > served)
   const hasFrozen = menuDay?.actual_prepared != null &&
@@ -44,13 +52,26 @@ export default function CalendarCell({ dateStr, menuDay, inMonth, isSelected, on
       {/* Items */}
       {menuDay && (
         <div className="space-y-0.5">
+          {dietaryWarnings.length > 0 && (
+            <button type="button" aria-label={`Review dietary warnings for ${dateStr}`}
+              onClick={event => { event.stopPropagation(); onSelect?.(); }}
+              className={`max-w-full text-left rounded px-1.5 py-0.5 text-xs font-medium ${hasDietaryConflict ? 'bg-amber-100 text-amber-900' : 'bg-gray-100 text-gray-700'}`}>
+              {hasDietaryConflict ? 'Possible dietary conflict' : 'Dietary review needed'}
+            </button>
+          )}
           {hotItems.map(item => (
-            <RecipeChip key={item.id} name={item.recipe_name} type="HOT" />
+            <RecipeChip key={item.id} name={item.recipe_name} recipe={item} type="HOT" />
           ))}
           {coldItems.map(item => (
-            <RecipeChip key={item.id} name={item.recipe_name} type="COLD" />
+            <RecipeChip key={item.id} name={item.recipe_name} recipe={item} type="COLD" />
           ))}
-          {hotItems.length === 0 && coldItems.length === 0 && (
+          {conflictingExtras.map(item => (
+            <div key={item.id} className="rounded border border-amber-300 bg-amber-50 px-1.5 py-1 text-xs text-amber-900">
+              <p className="font-medium">{item.recipe_name}</p>
+              <p>{[...new Set(dietaryWarnings.filter(warning => warning.evidence && warning.recipe_id === item.recipe_id).map(warning => warning.evidence))].join(', ')}</p>
+            </div>
+          ))}
+          {hotItems.length === 0 && coldItems.length === 0 && conflictingExtras.length === 0 && (
             <span className="text-xs text-gray-300">+ add items</span>
           )}
         </div>

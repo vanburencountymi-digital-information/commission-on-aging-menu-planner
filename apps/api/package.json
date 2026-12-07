@@ -22,7 +22,8 @@
     "seed:users": "node db/seeds/002_users.js",
     "import:icn": "node db/import-icn.js",
     "repatch:icn-ingredients": "node db/repatch-icn-ingredients.js",
-    "link:icn-usda": "node db/link-icn-usda.js"
+    "link:icn-usda": "node db/link-icn-usda.js",
+    "migrate:node11": "node db/migrate11.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.97.1",

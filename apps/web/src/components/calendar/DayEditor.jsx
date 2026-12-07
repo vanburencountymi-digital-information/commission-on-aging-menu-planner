@@ -1,7 +1,11 @@
+import DietaryFilter from '../recipes/DietaryFilter';
+import { Link } from 'react-router-dom';
 import { useState, useMemo } from 'react';
+import { matchesDietaryFilter } from '../../lib/dietary';
+import DietaryLabels from '../recipes/DietaryLabels';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { X, Search, Plus, Sparkles, Snowflake } from 'lucide-react';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { menusApi, recipesApi } from '../../lib/api';
 import RecipeChip from './RecipeChip';
 import SuggestionsModal from './SuggestionsModal';
@@ -28,11 +32,12 @@ function toDateStr(v) {
 
 export default function DayEditor({ menuId, menuDay, menuStatus, onClose }) {
   const [search, setSearch] = useState(INITIAL_SEARCH);
+  const [dietary, setDietary] = useState('');
   const [activeSlot, setActiveSlot] = useState(null);
   const [suggestConflict, setSuggestConflict] = useState(null); // conflict object | null
   const qc = useQueryClient();
 
-  const { data: allRecipes = [] } = useQuery({
+  const { data: allRecipes = [], isError: recipesError, refetch: retryRecipes } = useQuery({
     queryKey: ['recipes'],
     queryFn: () => recipesApi.list(),
     staleTime: 5 * 60 * 1000,
@@ -63,6 +68,9 @@ export default function DayEditor({ menuId, menuDay, menuStatus, onClose }) {
 
   const dateStr = toDateStr(menuDay.service_date);
   const conflicts = menuDay.conflicts ?? [];
+  const dietaryWarnings = menuDay.dietary_warnings ?? [];
+  const dietaryConflicts = dietaryWarnings.filter(warning => warning.evidence);
+  const unverifiedDietary = dietaryWarnings.filter(warning => !warning.evidence);
 
   // Build a map of recipeId → service_date for any recipe used within ±21 days
   // of this day (excluding the current day itself). Used to warn in the dropdown.
@@ -89,12 +97,15 @@ export default function DayEditor({ menuId, menuDay, menuStatus, onClose }) {
   function suggestions(slotCategory, slotType) {
     const q = search[slotType].toLowerCase().trim();
     return allRecipes
+      .filter(r => matchesDietaryFilter(r, dietary))
       // null category = no filter (FROZEN slot accepts any recipe)
       .filter(r => (slotCategory === null || r.category === slotCategory) && (!q || r.name.toLowerCase().includes(q)))
       .slice(0, q ? 7 : 15);
   }
 
-  const serviceDate = new Date(dateStr + 'T00:00:00Z');
+  // Service dates are calendar days, not UTC instants. Keep the header on
+  // the selected day even in time zones west of UTC.
+  const serviceDate = parseISO(dateStr);
   const itemsByType = Object.fromEntries(
     SLOTS.map(s => [s.type, (menuDay.items ?? []).filter(i => i.meal_type === s.type)])
   );
@@ -157,7 +168,41 @@ export default function DayEditor({ menuId, menuDay, menuStatus, onClose }) {
           </div>
         )}
 
+        {dietaryWarnings.length > 0 && (
+          <section aria-label="Dietary restriction review" className="space-y-2 text-xs">
+            {dietaryConflicts.length > 0 && (
+              <div className="rounded border border-amber-200 bg-amber-50 p-3 text-amber-900">
+                <h3 className="font-semibold">Possible dietary conflicts</h3>
+                <ul className="mt-2 space-y-1">
+                  {dietaryConflicts.map(warning => (
+                    <li key={`${warning.item_id}-${warning.restriction}`}>
+                      <Link className="font-medium underline" to={`/recipes/${warning.recipe_id}#recipe-ingredients`}>{warning.recipe}</Link>
+                      {' · “No '}{warning.restriction}{'” · Match: '}{warning.evidence}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {unverifiedDietary.length > 0 && (
+              <details className="rounded border bg-gray-50 p-3 text-gray-700">
+                <summary className="cursor-pointer font-semibold">Not verified ({unverifiedDietary.length})</summary>
+                <ul className="mt-2 space-y-1">
+                  {unverifiedDietary.map(warning => (
+                    <li key={`${warning.item_id}-${warning.restriction}`}>
+                      <Link className="font-medium underline" to={`/recipes/${warning.recipe_id}#recipe-ingredients`}>{warning.recipe}</Link>
+                      {' · Check ingredients for “No '}{warning.restriction}{'”.'}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </section>
+        )}
         {/* All meal slots */}
+        {!isLocked && <div className="space-y-1"><p className="text-xs text-gray-600">Recipe ingredient filters</p>
+          {recipesError && <p role="alert" className="text-xs text-red-700">Could not load recipes. <button type="button" className="underline" onClick={() => retryRecipes()}>Try again</button></p>}
+          <DietaryFilter value={dietary} onChange={setDietary} recipes={allRecipes} />
+        </div>}
         {SLOTS.map(slot => (
           <SlotSection
             key={slot.type}
@@ -288,7 +333,7 @@ function SlotSection({ label, type, bg, items, isLocked, searchText, onSearchCha
       <div className="space-y-1 mb-2">
         {items.map(item => (
           <div key={item.id} className="flex items-center gap-1">
-            <RecipeChip name={item.recipe_name} type={type} />
+            <RecipeChip name={item.recipe_name} recipe={item} type={type} />
             {!isLocked && (
               <button
                 onClick={() => onRemove(item.id)}
@@ -316,6 +361,7 @@ function SlotSection({ label, type, bg, items, isLocked, searchText, onSearchCha
             />
           </div>
 
+          {isActive && suggestions.length === 0 && <p role="status" className="text-xs text-gray-500 mt-1">No recipes match this search and dietary filter.</p>}
           {isActive && suggestions.length > 0 && (
             <div className="absolute top-full left-0 right-0 z-50 bg-white border rounded-md shadow-lg mt-0.5 overflow-hidden max-h-56 overflow-y-auto">
               {suggestions.map(r => {
@@ -330,7 +376,7 @@ function SlotSection({ label, type, bg, items, isLocked, searchText, onSearchCha
                   >
                     <span className="flex items-center gap-1.5">
                       <Plus size={10} className="text-gray-400 flex-shrink-0" />
-                      {r.name}
+                      <span>{r.name}<DietaryLabels recipe={r} /></span>
                     </span>
                     {usedOn && (
                       <span className="text-amber-500 text-xs flex-shrink-0">⚠ used {usedOn}</span>

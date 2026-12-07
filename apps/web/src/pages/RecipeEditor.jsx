@@ -179,6 +179,8 @@ export default function RecipeEditor() {
     onSuccess: (recipe) => {
       qc.invalidateQueries({ queryKey: ['recipes'] });
       qc.invalidateQueries({ queryKey: ['recipe', recipe.id] });
+      qc.invalidateQueries({ queryKey: ['menu'] });
+      qc.invalidateQueries({ queryKey: ['kitchen-current'] });
       navigate(`/recipes/${recipe.id}`);
     },
   });

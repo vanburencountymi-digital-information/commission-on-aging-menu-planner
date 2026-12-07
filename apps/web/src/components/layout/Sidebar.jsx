@@ -3,6 +3,7 @@ import { Calendar, UtensilsCrossed, CheckSquare, BarChart3, Star, Users, ChefHat
 import { useAuth } from '../../contexts/AuthContext';
 
 const PLANNER_NAV = [
+  { to: '/readiness', icon: CheckSquare, label: 'Nutrition Readiness' },
   { to: '/',              icon: Calendar,        label: 'Monthly Menu',    end: true },
   { to: '/recipes',       icon: UtensilsCrossed, label: 'Recipes'               },
   { to: '/approval',      icon: CheckSquare,     label: 'RD Approval'           },

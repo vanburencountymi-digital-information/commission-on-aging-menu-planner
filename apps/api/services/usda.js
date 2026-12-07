@@ -50,7 +50,8 @@ function extractNutrients(food) {
     const col = NUTRIENT_NUMBER_MAP[fn.number]
              ?? NUTRIENT_ID_MAP[fn.nutrientId]
              ?? NUTRIENT_ID_MAP[fn.nutrient?.id];
-    if (col && !result[col]) result[col] = fn.amount ?? fn.value ?? 0;
+    const amount = fn.amount ?? fn.value;
+    if (col && result[col] == null && amount != null) result[col] = amount;
   }
   return result;
 }

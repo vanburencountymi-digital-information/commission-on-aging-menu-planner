@@ -36,7 +36,7 @@ export default function NutritionPanel({ menuId }) {
     }
   }
 
-  const flaggedCount = data?.monthly_compliance?.filter(r => r.status !== 'ok').length ?? 0;
+  const flaggedCount = data?.monthly_compliance?.filter(r => ['warning', 'low', 'over'].includes(r.status)).length ?? 0;
   const hasFlags = flaggedCount > 0;
 
   return (
@@ -59,9 +59,14 @@ export default function NutritionPanel({ menuId }) {
         {!isLoading && data && (
           <>
             <p className="text-xs text-gray-500 mb-3">
-              Based on {data.days.filter(d => !d.is_holiday && Object.values(d.totals).some(v => v > 0)).length} active days
+              Based on {data.monthly_coverage?.days_with_nutrition ?? 0} days with nutrition
             </p>
 
+            {data.monthly_coverage?.partial && <p className="text-xs text-amber-700 mb-2">Partial averages. Each nutrient uses days with values available.</p>}
+            {!!data.monthly_coverage?.recipes_included.length && <details className="text-xs mb-3">
+              <summary>Included recipes ({data.monthly_coverage.recipes_included.length})</summary>
+              <p>{data.monthly_coverage.recipes_included.join(', ')}</p>
+            </details>}
             {data.monthly_compliance.map(row => (
               <NutrientBar
                 key={row.nutrient}

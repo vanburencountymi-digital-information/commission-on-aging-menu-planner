@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import DietaryLabels from '../components/recipes/DietaryLabels';
 import { menusApi } from '../lib/api';
 
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
@@ -95,6 +96,7 @@ function KitchenCell({ dateStr, menuDay, inMonth }) {
             {typeItems.map(item => (
               <p key={item.id} className="text-xs text-gray-800 leading-tight">
                 {item.recipe_name}
+                <DietaryLabels recipe={item} />
                 {item.servings && (
                   <span className="text-gray-400 ml-1">×{item.servings}</span>
                 )}

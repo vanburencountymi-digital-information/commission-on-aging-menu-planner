@@ -1,3 +1,4 @@
+import { toGrams } from './ingredientUnits.js';
 import sql from '../db/client.js';
 import { getFoodNutrientsBatch } from './usda.js';
 
@@ -15,39 +16,6 @@ const OAA_TARGETS = {
   potassium_mg:   { min: 1167, label: 'Potassium',  unit: 'mg'   },
   // Saturated fat < 10% of calories — checked separately
 };
-
-// Unit → grams conversion. Assumes water density for volume units (cups, tbsp, tsp).
-// quantity_per_100_svgs is always normalized to 100 servings regardless of base_servings.
-const UNIT_TO_GRAMS = {
-  g: 1, gram: 1, grams: 1,
-  oz: 28.3495, ounce: 28.3495, ounces: 28.3495,
-  lb: 453.592, lbs: 453.592, pound: 453.592, pounds: 453.592,
-  cup: 240, cups: 240,
-  tbsp: 14.787, tablespoon: 14.787, tablespoons: 14.787,
-  tsp: 4.929, teaspoon: 4.929, teaspoons: 4.929,
-  qt: 946.35, quart: 946.35, quarts: 946.35,         // qt abbreviation added
-  gal: 3785.41, gallon: 3785.41, gallons: 3785.41,   // gal abbreviation added
-  ml: 1, milliliter: 1, milliliters: 1,
-  liter: 1000, liters: 1000,
-};
-
-// Gram weights for common "each" ingredients
-const EACH_GRAMS = [
-  { pattern: /egg/i,               grams: 50   },
-  { pattern: /bay leaf|bay leaves/i, grams: 0.3 },
-];
-
-function toGrams(quantity, unit, ingredientName) {
-  const u = unit.toLowerCase().trim();
-  if (UNIT_TO_GRAMS[u] !== undefined) return quantity * UNIT_TO_GRAMS[u];
-  if (u === 'each') {
-    for (const { pattern, grams } of EACH_GRAMS) {
-      if (pattern.test(ingredientName)) return quantity * grams;
-    }
-    return null; // unknown "each" — skip
-  }
-  return null; // unknown unit — skip
-}
 
 const ZERO_NUTRIENTS = () => ({
   calories_kcal: 0, protein_g: 0, fat_total_g: 0, carbohydrate_g: 0,
@@ -70,6 +38,7 @@ export async function calculateNutrition(recipeId) {
 
   const totals = ZERO_NUTRIENTS();
   const skipped = [];
+  const counts = ZERO_NUTRIENTS();
 
   for (const ing of ingredients) {
     if (!ing.usda_fdc_id) { skipped.push(ing.ingredient_name); continue; }
@@ -77,10 +46,13 @@ export async function calculateNutrition(recipeId) {
     if (!nutrients) { skipped.push(ing.ingredient_name); continue; }
 
     const grams = toGrams(Number(ing.quantity_per_100_svgs), ing.unit, ing.ingredient_name);
-    if (grams === null) { skipped.push(ing.ingredient_name); continue; }
+    if (grams == null || !Number.isFinite(grams) || grams <= 0) { skipped.push(ing.ingredient_name); continue; }
 
     for (const key of Object.keys(totals)) {
-      totals[key] += ((nutrients[key] ?? 0) / 100) * grams;
+      const value = nutrients[key];
+      if (value == null || value === '' || !Number.isFinite(Number(value)) || Number(value) < 0) continue;
+      totals[key] += (Number(value) / 100) * grams;
+      counts[key]++;
     }
   }
 
@@ -89,20 +61,20 @@ export async function calculateNutrition(recipeId) {
   // divide by 100 here — base_servings is informational only.
   const perSvg = {};
   for (const [key, val] of Object.entries(totals)) {
-    perSvg[key] = Math.round((val / 100) * 100) / 100;
+    perSvg[key] = ingredients.length > 0 && counts[key] === ingredients.length ? Math.round(val) / 100 : null;
   }
 
   const [profile] = await sql`
     INSERT INTO nutrition_profiles
       (recipe_id, calories_kcal, protein_g, carbohydrate_g, fat_total_g, sat_fat_g,
        sodium_mg, fiber_g, calcium_mg, vitamin_d_mcg, vitamin_c_mg, potassium_mg,
-       last_calculated_at)
+       last_calculated_at, coverage_verified)
     VALUES
       (${recipeId},
        ${perSvg.calories_kcal}, ${perSvg.protein_g},    ${perSvg.carbohydrate_g},
        ${perSvg.fat_total_g},   ${perSvg.sat_fat_g},    ${perSvg.sodium_mg},
        ${perSvg.fiber_g},       ${perSvg.calcium_mg},   ${perSvg.vitamin_d_mcg},
-       ${perSvg.vitamin_c_mg},  ${perSvg.potassium_mg}, NOW())
+       ${perSvg.vitamin_c_mg},  ${perSvg.potassium_mg}, NOW(), TRUE)
     ON CONFLICT (recipe_id) DO UPDATE SET
       calories_kcal      = EXCLUDED.calories_kcal,
       protein_g          = EXCLUDED.protein_g,
@@ -116,6 +88,7 @@ export async function calculateNutrition(recipeId) {
       vitamin_c_mg       = EXCLUDED.vitamin_c_mg,
       potassium_mg       = EXCLUDED.potassium_mg,
       last_calculated_at = EXCLUDED.last_calculated_at,
+      coverage_verified = TRUE,
       updated_at         = NOW()
     RETURNING *
   `;

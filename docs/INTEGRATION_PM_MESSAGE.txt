@@ -1,0 +1,7 @@
+Hey! I checked my work against the integration doc and merged the latest main into my local branch. I consolidated my local-only dietary migrations into the assigned 011_dietary_labels.sql so they won't collide with Ravi's 013 or Aiden's 014. Nothing has been run against Cloud SQL.
+
+The 39 isolated tests and production build pass. I added the real API cross-user persistence/permissions test under coa-tests, but it still needs the real local PostgreSQL/API and local role accounts to run. My preview is sample-backed, so I’m not counting that as production persistence proof.
+
+Before shared migration work, can you/Drake review the consolidated 011? I also need Ravi to confirm the common three-state allergen meanings and vocabulary. The dietary labels already keep unknown separate from reviewed absence; they do not imply allergen-free.
+
+The branch is local and ready for that integration review. I haven't pushed, merged a PR, changed the shared doc/slides, or touched the shared database.

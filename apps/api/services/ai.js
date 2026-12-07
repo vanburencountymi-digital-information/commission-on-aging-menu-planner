@@ -1,3 +1,5 @@
+import { summarizeNutrition, monthlyNutrition, nutritionRows } from './nutritionCoverage.js';
+import { validateMenuCompleteness } from './menuCompleteness.js';
 import Anthropic from '@anthropic-ai/sdk';
 import sql from '../db/client.js';
 import { REPEAT_CYCLE_DAYS, repeatCycleFor } from './repeatCycles.js';
@@ -171,8 +173,11 @@ export async function generateRDSummary({ menu, days, nutritionDays, conflicts }
     .map(d => {
       const date = new Date(d.service_date).toISOString().slice(0, 10);
       const t = d.totals;
-      const flags = d.compliance.filter(c => !c.meets_target).map(c => c.nutrient);
-      return `  ${date}: cal=${t.calories_kcal} prot=${t.protein_g}g fiber=${t.fiber_g}g sodium=${t.sodium_mg}mg${flags.length ? ` | FAILS: ${flags.join(', ')}` : ' | OK'}`;
+      if (!d.items_count) return `  ${date}: no scheduled items`;
+      const coverage = d.partial ? ' | INCOMPLETE DATA' : '';
+      const flags = d.compliance.filter(c => ['low', 'over', 'warning'].includes(c.status)).map(c => c.nutrient);
+      const value = (amount, unit) => amount == null ? 'unavailable' : `${amount}${unit}`;
+      return `  ${date}: calories=${value(t.calories_kcal, ' kcal')} protein=${value(t.protein_g, ' g')} fiber=${value(t.fiber_g, ' g')} sodium=${value(t.sodium_mg, ' mg')}${coverage}${flags.length ? ` | FLAGS: ${flags.join(', ')}` : ''}`;
     });
 
   // Build conflict summary
@@ -262,6 +267,7 @@ ${poolWarnings.length > 0 ? poolWarnings.map(w => `  ${w}`).join('\n') : '  All 
 
 Based on the above data, call submit_review_summary with a concise, accurate review summary.
 - overall_status: ERROR if any compliance failures exist, WARNING if only minor issues, PASS if all clear
+- Identify incomplete nutrition data as requiring review. Never interpret unavailable or partial values as a pass or failure. Use WARNING if the only concern is incomplete data.
 - Be specific about which days and nutrients are failing
 - Recipe pool coverage gaps are informational — mention them as a recommendation, never as a reason to fail the menu
 - key_findings should be 3–6 bullets covering protein variety, fish frequency, repeat recipes, recipe pool gaps, sodium trends, and any outstanding conflicts
@@ -874,7 +880,8 @@ export async function generateMenuProposal(menuId) {
                  'recipe_id',   mdi.recipe_id,
                  'recipe_name', r.name,
                  'meal_type',   mdi.meal_type,
-                 'category',    r.category
+                 'category',    r.category,
+                 'reviewed_menu_components', r.reviewed_menu_components
                ) ORDER BY mdi.sort_order
              ) FILTER (WHERE mdi.id IS NOT NULL),
              '[]'
@@ -889,7 +896,7 @@ export async function generateMenuProposal(menuId) {
 
   // ── Load active recipes with nutrition profiles ────────────────────────────
   const recipes = await sql`
-    SELECT r.id, r.name, r.category, r.protein_group, r.seasons,
+    SELECT r.id, r.name, r.category, r.protein_group, r.seasons, r.reviewed_menu_components,
            np.fiber_g, np.sodium_mg, np.vitamin_d_mcg, np.vitamin_c_mg,
            np.calcium_mg
     FROM recipes r
@@ -1028,7 +1035,7 @@ Call submit_menu_proposal with your complete suggestion set.`;
     );
   }
 
-  return proposal;
+  return { ...proposal, completeness: validateMenuCompleteness(days, proposal.days, recipes) };
 }
 
 // ── Nutrition gap explainer ────────────────────────────────────────────────────
@@ -1112,9 +1119,6 @@ export async function explainNutritionGaps(menuId) {
     : [];
   const byRecipe = Object.fromEntries(profiles.map(p => [p.recipe_id, p]));
 
-  const KEYS = ['calories_kcal','protein_g','fat_total_g','carbohydrate_g','sat_fat_g',
-                'sodium_mg','fiber_g','calcium_mg','vitamin_d_mcg','vitamin_c_mg','potassium_mg'];
-
   const itemsByDay = {};
   for (const item of items) (itemsByDay[item.menu_day_id] ??= []).push(item);
 
@@ -1133,27 +1137,16 @@ export async function explainNutritionGaps(menuId) {
     .filter(d => !d.is_holiday)
     .map(day => {
       const dayItems = itemsByDay[day.id] ?? [];
-      const totals   = Object.fromEntries(KEYS.map(k => [k, 0]));
-      const recipeSlots = dayItems.map(i => `${i.meal_type}:${i.recipe_name}`);
-      for (const item of dayItems) {
-        const p = byRecipe[item.recipe_id];
-        if (!p) continue;
-        for (const k of KEYS) totals[k] += Number(p[k] ?? 0);
-      }
-      return { id: day.id, iso: isoDate(day.service_date), totals, recipeSlots };
+      const summary = summarizeNutrition(dayItems, byRecipe);
+      const recipeSlots = dayItems.map(item => `${item.meal_type}:${item.recipe_name}`);
+      return { ...summary, id: day.id, iso: isoDate(day.service_date), recipeSlots };
     });
 
-  // Monthly averages
-  const activeDays = dayResults.filter(d => Object.values(d.totals).some(v => v > 0));
-  if (activeDays.length === 0) {
-    throw new Error('No nutrition data yet — add recipes with USDA links first.');
+  const monthly = monthlyNutrition(dayResults);
+  if (!monthly.days_with_nutrition || monthly.partial) {
+    throw new Error('Nutrition data is missing or incomplete. Recalculate and review recipe nutrition before explaining gaps.');
   }
-  const avgTotals = Object.fromEntries(KEYS.map(k => [k, 0]));
-  for (const d of activeDays) for (const k of KEYS) avgTotals[k] += d.totals[k];
-  for (const k of KEYS) avgTotals[k] = Math.round((avgTotals[k] / activeDays.length) * 100) / 100;
-
-  const compliance = checkDRICompliance(avgTotals);
-  const flagged    = compliance.filter(r => r.status !== 'ok');
+  const flagged = nutritionRows(monthly, checkDRICompliance).filter(row => ['low', 'over', 'warning'].includes(row.status));
   if (flagged.length === 0) throw new Error('All nutrients are within OAA targets — nothing to explain.');
 
   // ── Build day-by-day breakdown for each flagged nutrient ───────────────────
@@ -1161,7 +1154,8 @@ export async function explainNutritionGaps(menuId) {
     .filter(r => NP_COLUMNS.has(r.nutrient))  // skip sat_fat_pct
     .map(row => {
       const lines = dayResults.map(d => {
-        const val = Math.round((d.totals[row.nutrient] ?? 0) * 10) / 10;
+        const value = d.totals[row.nutrient];
+        const val = value == null ? 'unavailable' : Math.round(value * 10) / 10;
         const recipes = d.recipeSlots.length > 0 ? d.recipeSlots.join(', ') : 'no items';
         return `  ${d.iso} (${dowLabel(d.iso)}): ${val} ${row.unit} | ${recipes}`;
       });
@@ -1208,7 +1202,7 @@ export async function explainNutritionGaps(menuId) {
 
 You are helping a COA (Commission on Aging) nutrition manager understand and fix OAA Title III-C compliance gaps for a senior congregate meal program serving adults 70+.
 
-## Monthly Average vs. OAA Targets (${activeDays.length} active service days)
+## Monthly Average vs. OAA Targets (${monthly.days_with_nutrition} service days with nutrition)
 ${flagged.map(r =>
   `- **${r.label}**: ${r.actual} ${r.unit}  (OAA: ${r.targetType === 'min' ? '≥' : '≤'}${r.target} ${r.unit}) — ${r.status.toUpperCase()}`
 ).join('\n')}

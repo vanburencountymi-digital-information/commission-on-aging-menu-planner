@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { validateDietaryReview, saveDietaryReview } from '../services/dietary.js';
 import sql from '../db/client.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { aiHeavyLimiter } from '../middleware/rateLimits.js';
@@ -65,6 +66,19 @@ router.get('/:id', async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch recipe' });
+  }
+});
+
+// Dietary declarations require a human review, independent of nutrition compliance.
+router.put('/:id/dietary', requireAuth('NUTRITION_MANAGER', 'ADMIN'), async (req, res) => {
+  const error = validateDietaryReview(req.body);
+  if (error) return res.status(400).json({ error });
+  try {
+    const result = await saveDietaryReview(sql, req.params.id, req.body, req.user.id);
+    res.status(result.status).json(result.error ? { error: result.error } : result.recipe);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to save dietary review' });
   }
 });
 
