@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { Calendar, UtensilsCrossed, CheckSquare, BarChart3, Star, Users, ChefHat, LogOut, Snowflake } from 'lucide-react';
+import { Calendar, UtensilsCrossed, CheckSquare, BarChart3, Star, Users, ChefHat, LogOut, Snowflake, Package } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 
 const PLANNER_NAV = [
@@ -9,11 +9,13 @@ const PLANNER_NAV = [
   { to: '/nutrition',     icon: BarChart3,       label: 'Nutrition Report'      },
   { to: '/ratings',       icon: Star,            label: 'Client Ratings'        },
   { to: '/frozen-stock',  icon: Snowflake,       label: 'Frozen Stock'          },
+  { to: '/inventory',     icon: Package,         label: 'Inventory'             },
 ];
 
 const KITCHEN_NAV = [
   { to: '/kitchen',      icon: ChefHat,    label: 'Current Menu',  end: true },
   { to: '/frozen-stock', icon: Snowflake,  label: 'Frozen Stock'              },
+  { to: '/inventory',    icon: Package,    label: 'Inventory'                 },
 ];
 
 const ADMIN_NAV = [

@@ -143,3 +143,70 @@ export async function getFoodNutrientsBatch(fdcIds) {
 
   return result;
 }
+
+// ---------------------------------------------------------------------------
+// Ingredient Inventory import helpers.
+//
+// ADDITIVE: nothing above this line was changed, so Recipe search and
+// "Recalc Nutrition" behave exactly as before. These reuse the same BASE url,
+// API key and nutrient maps. They exist because the functions above turn a
+// nutrient USDA did not report into 0 (`?? 0`) and cache that — fine for the
+// existing recipe calculator, but Inventory must keep "not reported" as unknown.
+// ---------------------------------------------------------------------------
+
+// Everyday ingredients. Brand-name products ("Branded") are opt-in because they
+// otherwise bury the generic entry (searching "flour" lists brands first).
+const GENERIC_DATA_TYPES = 'Foundation,SR Legacy,Survey (FNDDS)';
+
+function requireApiKey() {
+  const key = apiKey();
+  if (!key) throw new Error('USDA_API_KEY is not set');
+  return key;
+}
+
+// Search USDA FoodData Central for the Inventory importer. Top 15 results.
+export async function searchFoodsForImport(query, { includeBranded = false } = {}) {
+  const params = new URLSearchParams({ api_key: requireApiKey(), query, pageSize: '15' });
+  if (!includeBranded) params.set('dataType', GENERIC_DATA_TYPES);
+  const res = await fetch(`${BASE}/foods/search?${params}`);
+  if (!res.ok) throw new Error(`USDA search failed: ${res.status}`);
+  const data = await res.json();
+  return (data.foods ?? []).map(f => ({
+    fdcId: f.fdcId,
+    description: f.description,
+    dataType: f.dataType ?? null,
+    brandOwner: f.brandOwner ?? null,
+  }));
+}
+
+// Like extractNutrients, but a nutrient USDA did not report is simply absent
+// (unknown). A reported 0 stays 0.
+function extractNutrientsStrict(food) {
+  const result = {};
+  for (const fn of food.foodNutrients ?? []) {
+    const col = NUTRIENT_NUMBER_MAP[fn.number]
+             ?? NUTRIENT_ID_MAP[fn.nutrientId]
+             ?? NUTRIENT_ID_MAP[fn.nutrient?.id];
+    const amount = fn.amount ?? fn.value;
+    if (col && !(col in result) && amount !== null && amount !== undefined && Number.isFinite(Number(amount))) {
+      result[col] = Number(amount);
+    }
+  }
+  return result;
+}
+
+// One food's identity plus nutrients per 100 g, straight from USDA (not from the
+// 7-day cache above, whose values have missing nutrients turned into 0).
+export async function getFoodForImport(fdcId) {
+  const res = await fetch(`${BASE}/food/${fdcId}?format=abridged&api_key=${requireApiKey()}`);
+  if (res.status === 404) throw Object.assign(new Error('USDA food not found'), { status: 404 });
+  if (!res.ok) throw new Error(`USDA food fetch failed: ${res.status}`);
+  const data = await res.json();
+  return {
+    fdcId: data.fdcId ?? fdcId,
+    description: data.description ?? null,
+    dataType: data.dataType ?? null,
+    brandOwner: data.brandOwner ?? null,
+    nutrientsPer100g: extractNutrientsStrict(data),
+  };
+}

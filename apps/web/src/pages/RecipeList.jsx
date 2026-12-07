@@ -43,7 +43,7 @@ function BulkVendorModal({ count, onConfirm, onClose }) {
           <select
             value={vendor}
             onChange={e => setVendor(e.target.value)}
-            className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+            className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-600"
           >
             {VENDORS.map(v => <option key={v} value={v}>{v}</option>)}
             <option value="LOCAL">LOCAL (Fresh Produce)</option>
@@ -53,7 +53,7 @@ function BulkVendorModal({ count, onConfirm, onClose }) {
           <button onClick={onClose} className="px-4 py-1.5 text-sm border rounded-lg text-gray-600 hover:bg-gray-50">Cancel</button>
           <button
             onClick={() => onConfirm(vendor)}
-            className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+            className="px-4 py-1.5 text-sm bg-green-700 text-white rounded-lg hover:bg-green-800"
           >
             Apply to All
           </button>
@@ -143,9 +143,9 @@ export default function RecipeList() {
       {/* Toolbar */}
       <div className="flex items-center justify-between px-6 py-3 border-b bg-white flex-shrink-0">
         <div className="flex items-center gap-3">
-          <h1 className="text-base font-semibold text-gray-800">Recipes</h1>
+          <h1 className="text-lg font-semibold text-gray-900">Recipes</h1>
           {selected.size > 0 && (
-            <span className="text-xs text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full font-medium">
+            <span className="text-xs text-green-800 bg-green-100 px-2 py-0.5 rounded-full font-medium">
               {selected.size} selected
             </span>
           )}
@@ -188,7 +188,7 @@ export default function RecipeList() {
               </button>
               <button
                 onClick={() => navigate('/recipes/new')}
-                className="flex items-center gap-1.5 px-4 py-1.5 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 transition-colors"
+                className="flex items-center gap-1.5 px-4 py-1.5 bg-green-700 text-white text-sm rounded-md hover:bg-green-800 transition-colors"
               >
                 <Plus className="w-4 h-4" />
                 New Recipe
@@ -214,7 +214,7 @@ export default function RecipeList() {
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Search recipes…"
-            className="pl-8 pr-3 py-1.5 border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 w-52"
+            className="pl-8 pr-3 py-1.5 border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-green-600 w-52"
           />
         </div>
         {[
@@ -226,7 +226,7 @@ export default function RecipeList() {
             key={label}
             value={val}
             onChange={e => setter(e.target.value)}
-            className="border rounded-md text-sm py-1.5 px-2 focus:outline-none focus:ring-2 focus:ring-blue-400"
+            className="border rounded-md text-sm py-1.5 px-2 focus:outline-none focus:ring-2 focus:ring-green-600"
           >
             <option value="">{label}: All</option>
             {opts.filter(Boolean).map(o => (
@@ -237,7 +237,7 @@ export default function RecipeList() {
         {(search || category || protein || season) && (
           <button
             onClick={() => { setSearch(''); setCategory(''); setProtein(''); setSeason(''); }}
-            className="text-xs text-blue-600 hover:underline"
+            className="text-xs text-green-700 hover:underline"
           >
             Clear
           </button>
@@ -325,9 +325,9 @@ export default function RecipeList() {
               <tr>
                 {canEdit && (
                   <th className="pl-4 py-2 w-8">
-                    <button onClick={toggleAll} className="text-gray-400 hover:text-blue-600 transition-colors">
+                    <button onClick={toggleAll} className="text-gray-400 hover:text-green-700 transition-colors">
                       {allFilteredSelected
-                        ? <CheckSquare className="w-4 h-4 text-blue-600" />
+                        ? <CheckSquare className="w-4 h-4 text-green-700" />
                         : <Square className="w-4 h-4" />
                       }
                     </button>
@@ -348,13 +348,13 @@ export default function RecipeList() {
                     key={r.id}
                     onClick={() => navigate(`/recipes/${r.id}`)}
                     className={`border-b cursor-pointer transition-colors ${
-                      isSelected ? 'bg-blue-50 hover:bg-blue-100' : 'hover:bg-blue-50'
+                      isSelected ? 'bg-green-50 hover:bg-green-100' : 'hover:bg-green-50'
                     }`}
                   >
                     {canEdit && (
                       <td className="pl-4 py-2.5 w-8" onClick={e => toggleOne(r.id, e)}>
                         {isSelected
-                          ? <CheckSquare className="w-4 h-4 text-blue-600" />
+                          ? <CheckSquare className="w-4 h-4 text-green-700" />
                           : <Square className="w-4 h-4 text-gray-300 hover:text-gray-500" />
                         }
                       </td>

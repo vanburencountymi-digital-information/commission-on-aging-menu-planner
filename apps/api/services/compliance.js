@@ -55,11 +55,57 @@ const ZERO_NUTRIENTS = () => ({
   vitamin_d_mcg: 0, vitamin_c_mg: 0, potassium_mg: 0,
 });
 
+// Guard for the legacy calculation below. It refuses in two cases:
+//  1. the recipe has ingredients linked to Inventory: the legacy math would skip
+//     those lines and save a complete-looking profile with zeros;
+//  2. the saved nutrition_profiles row was published by the strict calculation
+//     (recipe_nutrition_calcs.published_by_strict and the timestamps match): the
+//     legacy math must never overwrite verified values, even if the links were
+//     removed later.
+// Recipes with no links and no strict-published row are unaffected. `db` is
+// injectable for tests. If migration 015 is not applied yet (column or table
+// missing) nothing can be linked or strict-published, so the legacy calculation
+// proceeds exactly as before.
+export async function assertNoInventoryLinks(recipeId, db = sql) {
+  let row;
+  try {
+    [row] = await db`
+      SELECT
+        EXISTS (
+          SELECT 1 FROM recipe_ingredients
+          WHERE recipe_id = ${recipeId} AND inventory_ingredient_id IS NOT NULL
+        ) AS linked,
+        EXISTS (
+          SELECT 1 FROM recipe_nutrition_calcs c
+          JOIN nutrition_profiles p ON p.recipe_id = c.recipe_id
+          WHERE c.recipe_id = ${recipeId}
+            AND c.published_by_strict
+            AND c.published_profile_calculated_at = p.last_calculated_at
+        ) AS strict_owned
+    `;
+  } catch (err) {
+    if (err?.code === '42703' || err?.code === '42P01') return; // migration 015 not applied
+    throw err;
+  }
+  if (row?.linked) {
+    throw new Error(
+      'This recipe has ingredients linked to Inventory, so the legacy recalculation is disabled to protect saved nutrition. Use the strict nutrition calculation on the recipe page.'
+    );
+  }
+  if (row?.strict_owned) {
+    throw new Error(
+      'This recipe\'s saved nutrition is verified (from the strict calculation), so the legacy recalculation is disabled to protect it. Use the strict nutrition calculation on the recipe page.'
+    );
+  }
+}
+
 // Calculate per-serving nutrition for a recipe from its ingredients + USDA data.
 // Upserts result into nutrition_profiles. Returns the profile.
 export async function calculateNutrition(recipeId) {
   const [recipe] = await sql`SELECT * FROM recipes WHERE id = ${recipeId}`;
   if (!recipe) throw new Error('Recipe not found');
+
+  await assertNoInventoryLinks(recipeId);
 
   const ingredients = await sql`
     SELECT * FROM recipe_ingredients WHERE recipe_id = ${recipeId}

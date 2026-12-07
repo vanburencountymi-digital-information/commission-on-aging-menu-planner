@@ -13,6 +13,7 @@ import feedbackRouter from './routes/feedback.js';
 import usersRouter from './routes/users.js';
 import helpRouter from './routes/help.js';
 import frozenStockRouter from './routes/frozenStock.js';
+import inventoryRouter from './routes/inventory.js';
 import usdaRouter from './routes/usda.js';
 import { globalLimiter } from './middleware/rateLimits.js';
 import { passwordGate } from './middleware/gate.js';
@@ -65,6 +66,7 @@ app.use('/api/feedback', feedbackRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/help', helpRouter);
 app.use('/api/frozen-stock', frozenStockRouter);
+app.use('/api/inventory', inventoryRouter);
 app.use('/api/usda', usdaRouter);
 
 // Unknown /api paths get a JSON 404 rather than falling through to the SPA.

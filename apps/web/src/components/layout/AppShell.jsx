@@ -12,6 +12,7 @@ import AdminUsers from '../../pages/AdminUsers';
 import KitchenView from '../../pages/KitchenView';
 import ClientRatings from '../../pages/ClientRatings';
 import FrozenStock from '../../pages/FrozenStock';
+import Inventory from '../../pages/Inventory';
 import HelpAssistant from '../help/HelpAssistant';
 
 
@@ -38,6 +39,7 @@ export default function AppShell() {
           <Route path="/nutrition"       element={isKitchen ? <Navigate to="/kitchen" replace /> : <DRIReport />} />
           <Route path="/ratings"         element={<ClientRatings />} />
           <Route path="/frozen-stock"    element={<FrozenStock />} />
+          <Route path="/inventory"       element={<Inventory />} />
           <Route path="/admin/users"     element={<AdminUsers />} />
         </Routes>
       </main>

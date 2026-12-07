@@ -81,6 +81,20 @@ export const frozenStockApi = {
   remove:     (id)                    => http.delete(`/api/frozen-stock/${id}`),
 };
 
+export const inventoryApi = {
+  listIngredients:      (params)     => http.get('/api/inventory/ingredients', { params }).then(r => r.data),
+  createIngredient:     (data)       => http.post('/api/inventory/ingredients', data).then(r => r.data),
+  updateIngredient:     (id, data)   => http.patch(`/api/inventory/ingredients/${id}`, data).then(r => r.data),
+  removeIngredient:     (id)         => http.delete(`/api/inventory/ingredients/${id}`).then(() => undefined),
+  restoreIngredient:    (id)         => http.post(`/api/inventory/ingredients/${id}/restore`).then(r => r.data),
+  recordTransaction:    (id, data)   => http.post(`/api/inventory/ingredients/${id}/transactions`, data).then(r => r.data),
+  listTransactions:     (params)     => http.get('/api/inventory/transactions', { params }).then(r => r.data),
+  listNutritionHistory: (id)         => http.get(`/api/inventory/ingredients/${id}/nutrition-history`).then(r => r.data),
+  usdaSearch:           (q, { includeBranded = false } = {}) =>
+                          http.get('/api/inventory/usda/search', { params: { q, include_branded: includeBranded } }).then(r => r.data),
+  usdaImport:           (data)       => http.post('/api/inventory/usda/import', data).then(r => r.data),
+};
+
 export const helpApi = {
   ask: (message, history = [], page = '') =>
     http.post('/api/help', { message, history, page }).then(r => r.data),

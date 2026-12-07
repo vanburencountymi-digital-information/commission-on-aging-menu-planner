@@ -4,6 +4,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Edit2, FileText, RefreshCw, CheckCircle, AlertTriangle } from 'lucide-react';
 import { recipesApi } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
+import RecipeNutritionStatus from '../components/recipes/RecipeNutritionStatus';
+import { Link2 } from 'lucide-react';
+import { card } from '../components/panel/theme';
 
 const SCALE_PRESETS = [25, 50, 75, 100, 150, 200, 300, 400, 500];
 
@@ -76,6 +79,10 @@ export default function RecipeDetail() {
     },
   });
 
+  // Recipes with Inventory-linked lines use the strict calculation (shown by RecipeNutritionStatus);
+  // the legacy "Recalc Nutrition" button is for recipes without links, exactly as before.
+  const hasLinks = (recipe?.ingredients ?? []).some(i => i.inventory_ingredient_id);
+
   const displayIngredients = scale !== 100 && scaled ? scaled.ingredients : recipe?.ingredients ?? [];
 
   const isImported    = recipe?.source?.startsWith('Import') ?? false;
@@ -86,7 +93,7 @@ export default function RecipeDetail() {
   if (!recipe) return <div className="p-8 text-sm text-red-500">Recipe not found.</div>;
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
+    <div className="flex flex-col h-full overflow-hidden bg-gray-50">
       {/* Header */}
       <div className="flex items-center justify-between px-6 py-3 border-b bg-white flex-shrink-0">
         <div className="flex items-center gap-3">
@@ -119,7 +126,7 @@ export default function RecipeDetail() {
               {approveMutation.isPending ? 'Approving…' : approveMutation.isSuccess ? 'Approved ✓' : 'Approve for Use'}
             </button>
           )}
-          {canEdit && (
+          {canEdit && !hasLinks && (
             <button
               onClick={() => recalcMutation.mutate()}
               disabled={recalcMutation.isPending}
@@ -133,7 +140,7 @@ export default function RecipeDetail() {
           {canEdit && (
             <Link
               to={`/recipes/${id}/edit`}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-green-700 text-white rounded-md hover:bg-green-800 transition-colors"
             >
               <Edit2 className="w-4 h-4" />
               Edit
@@ -142,7 +149,8 @@ export default function RecipeDetail() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-6 max-w-3xl">
+      <div className="flex-1 overflow-y-auto">
+        <div className="max-w-6xl mx-auto p-6">
         {/* RD Review banner */}
         {needsReview && (
           <div className="flex items-start gap-2 p-4 mb-5 bg-amber-50 border border-amber-200 rounded-lg">
@@ -168,8 +176,10 @@ export default function RecipeDetail() {
           </div>
         )}
 
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_24rem] gap-6 items-start">
+            <div className="space-y-6">
         {/* Production info */}
-        <div className="grid grid-cols-2 gap-4 mb-6">
+        <div className={`${card} p-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3`}>
           {[
             ['Base Servings', recipe.base_servings],
             ['Serving Size', recipe.serving_size_oz ? `${recipe.serving_size_oz} oz` : '—'],
@@ -188,9 +198,9 @@ export default function RecipeDetail() {
         </div>
 
         {/* Ingredients */}
-        <div className="mb-6">
+        <div className={`${card} p-5`}>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold text-gray-800">Ingredients</h2>
+            <div><h2 className="text-base font-semibold text-gray-900">Ingredients</h2><p className="text-xs text-gray-500">Amounts for {scale} servings</p></div>
             <div className="flex items-center gap-2 flex-wrap justify-end">
               <span className="text-xs text-gray-500 flex-shrink-0">Scale to:</span>
               {/* Preset quick-picks */}
@@ -201,7 +211,7 @@ export default function RecipeDetail() {
                     onClick={() => { setScale(n); setCustomInput(''); }}
                     className={`text-xs px-2 py-0.5 rounded border transition-colors ${
                       scale === n
-                        ? 'bg-blue-600 text-white border-blue-600'
+                        ? 'bg-green-700 text-white border-green-700'
                         : 'border-gray-300 text-gray-600 hover:bg-gray-50'
                     }`}
                   >
@@ -218,19 +228,19 @@ export default function RecipeDetail() {
                   onChange={e => setCustomInput(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && applyCustom()}
                   placeholder="custom…"
-                  className="w-20 border rounded text-xs px-2 py-0.5 focus:outline-none focus:ring-1 focus:ring-blue-400"
+                  className="w-20 border rounded text-xs px-2 py-0.5 focus:outline-none focus:ring-1 focus:ring-green-600"
                 />
                 <button
                   onClick={applyCustom}
                   disabled={!customInput}
-                  className="text-xs px-2 py-0.5 rounded border border-blue-400 text-blue-600 hover:bg-blue-50 disabled:opacity-40 transition-colors"
+                  className="text-xs px-2 py-0.5 rounded border border-green-600 text-green-700 hover:bg-green-50 disabled:opacity-40 transition-colors"
                 >
                   Go
                 </button>
               </div>
               {/* Active scale badge when not a preset */}
               {!SCALE_PRESETS.includes(scale) && scale !== 100 && (
-                <span className="text-xs font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                <span className="text-xs font-medium text-green-800 bg-green-50 px-2 py-0.5 rounded border border-green-200">
                   {scale} servings
                 </span>
               )}
@@ -239,7 +249,7 @@ export default function RecipeDetail() {
           {displayIngredients.length === 0 ? (
             <p className="text-sm text-gray-400">No ingredients added yet.</p>
           ) : (
-            <table className="w-full text-sm border rounded-lg overflow-hidden">
+            <table className="w-full text-sm border border-gray-200 rounded-lg overflow-hidden">
               <thead className="bg-gray-50">
                 <tr>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-600">Ingredient</th>
@@ -253,7 +263,7 @@ export default function RecipeDetail() {
               <tbody>
                 {displayIngredients.map((ing, i) => (
                   <tr key={ing.id ?? i} className="border-t">
-                    <td className="px-4 py-2 text-gray-800">{ing.ingredient_name}</td>
+                    <td className="px-4 py-2 text-gray-800">{ing.ingredient_name}{ing.inventory_ingredient_id && <span title="Linked to an Inventory ingredient" className="inline-flex align-middle ml-2 text-green-700"><Link2 size={12} /></span>}</td>
                     <td className="px-4 py-2 text-right text-gray-700 font-mono text-xs">
                       {fmtQty(ing.scaled_quantity ?? ing.quantity_per_100_svgs)}
                     </td>
@@ -268,12 +278,31 @@ export default function RecipeDetail() {
           )}
         </div>
 
+        {/* Instructions */}
+        {recipe.instructions && (
+          <div className={`${card} p-5`}>
+            <h2 className="text-base font-semibold text-gray-900 mb-3">Instructions</h2>
+            <ol className="space-y-3">
+              {recipe.instructions.split('\n').filter(s => s.trim()).map((step, i) => {
+                const isCCP = /\bCCP\b/i.test(step);
+                return (
+                  <li key={i} className={`text-sm flex gap-2 ${isCCP ? 'font-semibold text-gray-900' : 'text-gray-700'}`}>
+                    <span className={`flex-shrink-0 w-6 h-6 rounded-full text-xs font-semibold flex items-center justify-center ${isCCP ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'}`}>{i + 1}</span>
+                    <span className="pt-0.5">{step.trim()}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        )}
+            </div>
+            <div className="lg:sticky lg:top-6">
         {/* Nutrition (per serving) — pulls from cached nutrition_profile.
             Per-recipe values shown as a plain table (no DRI bars) — a single
             recipe isn't meant to hit per-meal compliance targets on its own. */}
-        <div className="mb-6">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold text-gray-800">Nutrition (per serving)</h2>
+        <div className={`${card} p-5`}>
+          <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
+            <h2 className="text-base font-semibold text-gray-900">Nutrition <span className="text-sm font-normal text-gray-500">per serving</span></h2>
             {nutrition?.last_calculated_at && (
               <span className="text-xs text-gray-400">
                 Last calculated {new Date(nutrition.last_calculated_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
@@ -281,7 +310,10 @@ export default function RecipeDetail() {
             )}
           </div>
 
+          <RecipeNutritionStatus recipeId={id} canEdit={canEdit} hasLinks={hasLinks} />
+
           {nutritionError?.response?.status === 404 ? (
+            hasLinks ? null :
             <p className="text-sm text-gray-500 border rounded-lg p-4 bg-gray-50">
               Nutrition not calculated yet — click <strong>Recalc Nutrition</strong> above to generate values from the linked USDA ingredients.
             </p>
@@ -291,14 +323,14 @@ export default function RecipeDetail() {
             <>
               {(() => {
                 const unlinked = (recipe.ingredients ?? []).filter(i => !i.usda_fdc_id).length;
-                return unlinked > 0 ? (
+                return unlinked > 0 && !hasLinks ? (
                   <p className="text-xs text-amber-600 mb-2 flex items-center gap-1">
                     <AlertTriangle className="w-3 h-3" />
                     {unlinked} ingredient{unlinked !== 1 ? 's' : ''} missing USDA links — values below are partial.
                   </p>
                 ) : null;
               })()}
-              <div className="grid grid-cols-2 gap-x-6 text-sm border rounded-lg p-4">
+              <div className="text-sm border border-gray-200 rounded-lg px-4 py-1">
                 {[
                   ['Calories',       nutrition.calories_kcal,  'kcal'],
                   ['Protein',        nutrition.protein_g,      'g'],
@@ -324,23 +356,9 @@ export default function RecipeDetail() {
           )}
         </div>
 
-        {/* Instructions */}
-        {recipe.instructions && (
-          <div>
-            <h2 className="text-sm font-semibold text-gray-800 mb-3">Instructions</h2>
-            <ol className="space-y-2">
-              {recipe.instructions.split('\n').filter(s => s.trim()).map((step, i) => {
-                const isCCP = /\bCCP\b/i.test(step);
-                return (
-                  <li key={i} className={`text-sm flex gap-2 ${isCCP ? 'font-semibold text-gray-900' : 'text-gray-700'}`}>
-                    <span className="text-gray-400 flex-shrink-0 w-5 text-right">{i + 1}.</span>
-                    <span>{step.trim()}</span>
-                  </li>
-                );
-              })}
-            </ol>
+            </div>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

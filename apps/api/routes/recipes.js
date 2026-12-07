@@ -4,6 +4,11 @@ import { requireAuth } from '../middleware/requireAuth.js';
 import { aiHeavyLimiter } from '../middleware/rateLimits.js';
 import { generateRecipeCardPdf } from '../services/pdf.js';
 import { generateRecipe, parseRecipeFromText } from '../services/ai.js';
+import { withInventoryLinks } from '../services/nutritionCalc.js';
+import {
+  RecipeNutritionError, MIGRATION_015_MESSAGE, isMissingMigration,
+  validateInventoryLinks, getRecipeNutritionState, calculateAndPublish,
+} from '../services/recipeNutrition.js';
 
 const router = Router();
 
@@ -332,11 +337,15 @@ router.put('/:id/ingredients', requireAuth('NUTRITION_MANAGER', 'ADMIN'), async 
     const list = req.body;
     if (!Array.isArray(list)) return res.status(400).json({ error: 'Body must be an array of ingredients' });
 
+    // Optional Inventory links (inventory_ingredient_id). Checked only when a line has one.
+    const linkProblem = await validateInventoryLinks(req.params.id, list);
+    if (linkProblem) return res.status(linkProblem.status).json({ error: linkProblem.error });
+
     await sql`DELETE FROM recipe_ingredients WHERE recipe_id = ${req.params.id}`;
 
     let inserted = [];
     if (list.length > 0) {
-      const rows = list.map(ing => ({
+      const baseRows = list.map(ing => ({
         recipe_id:             req.params.id,
         ingredient_name:       ing.ingredient_name,
         quantity_per_100_svgs: ing.quantity_per_100_svgs,
@@ -347,13 +356,52 @@ router.put('/:id/ingredients', requireAuth('NUTRITION_MANAGER', 'ADMIN'), async 
         case_size:             ing.case_size             ?? null,
         order_unit:            ing.order_unit            ?? null,
       }));
+      // Adds inventory_ingredient_id only when some line is linked, so recipes without
+      // links are saved exactly as before (and before migration 015 exists).
+      const rows = withInventoryLinks(baseRows, list);
       inserted = await sql`INSERT INTO recipe_ingredients ${sql(rows)} RETURNING *`;
     }
 
     res.json(inserted);
   } catch (err) {
+    if (isMissingMigration(err)) return res.status(409).json({ error: MIGRATION_015_MESSAGE });
     console.error(err);
     res.status(500).json({ error: 'Failed to update ingredients' });
+  }
+});
+
+// GET /api/recipes/:id/nutrition-detail  [any signed-in user]
+// Strict-calculation state for the Recipe tab: VERIFIED / INCOMPLETE / ESTIMATED / NONE,
+// which lines and nutrients are missing, whether it is stale, and whether Calendar/DRI are
+// still using an older legacy estimate. Read-only.
+router.get('/:id/nutrition-detail', requireAuth(), async (req, res) => {
+  try {
+    res.json(await getRecipeNutritionState(req.params.id));
+  } catch (err) {
+    if (err instanceof RecipeNutritionError) return res.status(err.status).json({ error: err.message });
+    if (isMissingMigration(err)) return res.status(409).json({ error: MIGRATION_015_MESSAGE });
+    console.error(err);
+    res.status(500).json({ error: 'Failed to load nutrition detail' });
+  }
+});
+
+// POST /api/recipes/:id/nutrition-calculate  [NUTRITION_MANAGER, ADMIN]
+// Body: { confirm_replace_legacy?: boolean }
+// Runs the strict calculation. Only a COMPLETE result is published to nutrition_profiles.
+// If that would replace an existing legacy profile, nothing is written and
+// action = NEEDS_CONFIRMATION is returned; call again with confirm_replace_legacy: true.
+router.post('/:id/nutrition-calculate', requireAuth('NUTRITION_MANAGER', 'ADMIN'), async (req, res) => {
+  try {
+    const out = await calculateAndPublish(req.params.id, {
+      userId: req.user.id,
+      confirmReplaceLegacy: req.body?.confirm_replace_legacy === true,
+    });
+    res.json(out);
+  } catch (err) {
+    if (err instanceof RecipeNutritionError) return res.status(err.status).json({ error: err.message });
+    if (isMissingMigration(err)) return res.status(409).json({ error: MIGRATION_015_MESSAGE });
+    console.error(err);
+    res.status(500).json({ error: 'Failed to calculate nutrition' });
   }
 });
 
