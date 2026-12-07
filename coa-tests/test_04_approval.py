@@ -40,7 +40,7 @@ def _fill_menu_days(menu_id, recipe_id, nm_cookies):
         has_hot = any(i.get('meal_type') == 'HOT' for i in day.get('items', []))
         if not has_hot:
             httpx.post(f'{API_URL}/api/menus/{menu_id}/days/{day["id"]}/items',
-                       json={'recipe_id': recipe_id, 'meal_type': 'HOT'},
+                       json={'recipe_id': recipe_id, 'meal_type': 'HOT', 'override': True},
                        cookies=nm_cookies)
 
 

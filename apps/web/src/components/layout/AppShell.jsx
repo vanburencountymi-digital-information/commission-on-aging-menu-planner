@@ -12,6 +12,7 @@ import AdminUsers from '../../pages/AdminUsers';
 import KitchenView from '../../pages/KitchenView';
 import ClientRatings from '../../pages/ClientRatings';
 import FrozenStock from '../../pages/FrozenStock';
+import RepeatRules from '../../pages/RepeatRules';
 import HelpAssistant from '../help/HelpAssistant';
 
 
@@ -36,6 +37,7 @@ export default function AppShell() {
           <Route path="/approval"        element={isKitchen ? <Navigate to="/kitchen" replace /> : <RDReview />} />
           <Route path="/approval/:id"    element={isKitchen ? <Navigate to="/kitchen" replace /> : <RDReviewDetail />} />
           <Route path="/nutrition"       element={isKitchen ? <Navigate to="/kitchen" replace /> : <DRIReport />} />
+          <Route path="/repeat-rules"    element={isKitchen ? <Navigate to="/kitchen" replace /> : <RepeatRules />} />
           <Route path="/ratings"         element={<ClientRatings />} />
           <Route path="/frozen-stock"    element={<FrozenStock />} />
           <Route path="/admin/users"     element={<AdminUsers />} />

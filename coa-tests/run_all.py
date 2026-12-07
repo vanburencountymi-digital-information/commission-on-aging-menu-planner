@@ -24,6 +24,8 @@ MODULES = [
     ('test_02_recipes',        'Recipe Management'),
     ('test_03_menu_planning',  'Menu Planning'),
     ('test_04_approval',       'Approval Workflow'),
+    ('test_05_kitchen_access', 'Kitchen Staff Menu Access'),
+    ('test_06_roles_and_repeat_rules', 'Approval Roles, Cooldown, Repeat Rules'),
 ]
 
 

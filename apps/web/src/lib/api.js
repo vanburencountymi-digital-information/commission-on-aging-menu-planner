@@ -103,3 +103,12 @@ export const recipesApi = {
   importRecipe:    (data)                    => http.post('/api/recipes/import', data).then(r => r.data),
   pendingReview:   ()                        => http.get('/api/recipes/pending-review').then(r => r.data),
 };
+
+export const settingsApi = {
+  getCooldowns:    ()          => http.get('/api/settings/cooldowns').then(r => r.data),
+  updateCooldowns: (cooldowns) => http.put('/api/settings/cooldowns', { cooldowns }).then(r => r.data),
+};
+
+export const ingredientUsageApi = {
+  get: (menuId) => http.get(`/api/menus/${menuId}/ingredient-usage`).then(r => r.data),
+};

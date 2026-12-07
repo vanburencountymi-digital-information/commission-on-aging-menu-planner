@@ -126,15 +126,24 @@ export default function KitchenView() {
   }
 
   if (error) {
+    const notFound = error.response?.status === 404;
     return (
       <div className="flex items-center justify-center h-full">
         <div className="text-center text-gray-400">
-          <p className="text-lg font-medium mb-1">No published menu available</p>
-          <p className="text-sm">Check back when the current month's menu has been approved and published.</p>
+          <p className="text-lg font-medium mb-1">
+            {notFound ? 'No published menu available' : 'Could not load the current menu'}
+          </p>
+          <p className="text-sm">
+            {notFound
+              ? "Check back when the current month's menu has been approved and published."
+              : 'Please try again later or contact the Nutrition Manager.'}
+          </p>
         </div>
       </div>
     );
   }
+
+  const ingredients = menu.ingredients ?? [];
 
   const weeks = buildWeeks(menu.year, menu.month, menu.days);
   const pdfUrl = `${import.meta.env.VITE_API_URL ?? ''}/api/menus/${menu.id}/export/pdf`;
@@ -176,6 +185,41 @@ export default function KitchenView() {
               ))}
             </div>
           ))}
+        </div>
+
+        {/* Ingredients */}
+        <div className="mt-6 bg-white rounded-lg border overflow-hidden">
+          <div className="px-4 py-3 border-b bg-gray-50">
+            <h2 className="text-sm font-semibold text-gray-900">Ingredients</h2>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Quantities per 100 servings, as recorded on each recipe
+            </p>
+          </div>
+          {ingredients.length === 0 ? (
+            <p className="px-4 py-3 text-xs text-gray-400 italic">No recipes on this menu.</p>
+          ) : (
+            <div className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
+              {ingredients.map(recipe => (
+                <div key={recipe.recipe_id}>
+                  <p className="text-xs font-semibold text-gray-800 mb-1">{recipe.recipe_name}</p>
+                  {recipe.ingredients.length === 0 ? (
+                    <p className="text-xs text-gray-400 italic">Ingredients not recorded</p>
+                  ) : (
+                    <ul className="space-y-0.5">
+                      {recipe.ingredients.map((ing, i) => (
+                        <li key={i} className="flex justify-between gap-2 text-xs text-gray-700">
+                          <span>{ing.ingredient_name}</span>
+                          <span className="text-gray-500 whitespace-nowrap">
+                            {Number(ing.quantity_per_100_svgs)} {ing.unit}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>
