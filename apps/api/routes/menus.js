@@ -5,8 +5,9 @@ import { aiLightLimiter, aiHeavyLimiter } from '../middleware/rateLimits.js';
 import { checkConflicts, clearConflictsForItem } from '../services/conflicts.js';
 import { checkDRICompliance } from '../services/compliance.js';
 import { generateMenuPdf, generateOrderListPdf } from '../services/pdf.js';
+import { buildIngredientUsage } from '../services/ingredientUsage.js';
 import { generateMenuProposal, generateRDSummary, generateMenuEdits, generateConflictSuggestions, generateMenuNarrative, explainNutritionGaps } from '../services/ai.js';
-import { repeatCycleFor, MAX_REPEAT_CYCLE_DAYS } from '../services/repeatCycles.js';
+import { repeatCycleFor, maxRepeatCycle, loadRepeatCycles, findCooldownViolation } from '../services/repeatCycles.js';
 
 const router = Router();
 
@@ -134,8 +135,11 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/menus/:id/days/:dayId/items  [NUTRITION_MANAGER, ADMIN]
-// Body: { recipe_id, meal_type, sort_order?, is_substitution?, substitution_reason?, notes? }
+// Body: { recipe_id, meal_type, sort_order?, is_substitution?, substitution_reason?, notes?, override? }
 // Runs conflict detection and returns the new item with any conflicts found.
+// Recipe cooldown: if the recipe was used within its category's cooldown, the
+// add is rejected with 409 { code: 'RECIPE_COOLDOWN', cooldown: {...} } unless
+// `override: true` is sent. Overridden adds still record a RECIPE_REPEAT warning.
 router.post('/:id/days/:dayId/items', requireAuth('NUTRITION_MANAGER', 'ADMIN'), async (req, res) => {
   try {
     const menu = await loadMenu(res, req.params.id);
@@ -144,9 +148,22 @@ router.post('/:id/days/:dayId/items', requireAuth('NUTRITION_MANAGER', 'ADMIN'),
       return res.status(403).json({ error: `Menu is ${menu.status} and cannot be edited` });
     }
 
-    const { recipe_id, meal_type, sort_order = 0, is_substitution = false, substitution_reason, notes } = req.body;
+    const { recipe_id, meal_type, sort_order = 0, is_substitution = false, substitution_reason, notes, override = false } = req.body;
     if (!recipe_id || !meal_type) {
       return res.status(400).json({ error: 'recipe_id and meal_type are required' });
+    }
+
+    const [day] = await sql`
+      SELECT service_date::text AS service_date FROM menu_days
+      WHERE id = ${req.params.dayId} AND menu_id = ${menu.id}
+    `;
+    if (!day) return res.status(404).json({ error: 'Menu day not found' });
+
+    if (override !== true) {
+      const cooldown = await findCooldownViolation({ recipeId: recipe_id, serviceDate: day.service_date });
+      if (cooldown) {
+        return res.status(409).json({ error: cooldown.message, code: 'RECIPE_COOLDOWN', cooldown });
+      }
     }
 
     const [item] = await sql`
@@ -577,14 +594,45 @@ router.get('/:id/export/pdf', async (req, res) => {
     if (!res.headersSent) res.status(500).json({ error: 'Failed to generate PDF' });
   }
 });
-// GET /api/menus/published/current  [no auth — kitchen staff landing page]
-// Returns the most recent PUBLISHED menu (full detail with days + items).
+// GET /api/menus/published/months  [no auth — kitchen staff month picker]
+// Lists every PUBLISHED menu as { id, year, month }, oldest first.
+router.get('/published/months', async (req, res) => {
+  try {
+    const months = await sql`
+      SELECT id, year, month FROM menus WHERE status = 'PUBLISHED'
+      ORDER BY year, month
+    `;
+    res.set('Cache-Control', 'no-store');
+    res.json(months);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to fetch published months' });
+  }
+});
+
+// GET /api/menus/published/current[?year=YYYY&month=M]  [no auth — kitchen staff landing page]
+// Returns a PUBLISHED menu (full detail with days + items): the one for
+// year/month when both are given, otherwise the most recent one. Also returns
+// `ingredients`: one entry per distinct recipe on the menu with its stored
+// recipe_ingredients rows (quantity per 100 servings, as recorded — not scaled).
 router.get('/published/current', async (req, res) => {
   try {
-    const [menu] = await sql`
-      SELECT * FROM menus WHERE status = 'PUBLISHED'
-      ORDER BY year DESC, month DESC LIMIT 1
-    `;
+    const hasMonth = req.query.year !== undefined || req.query.month !== undefined;
+    const year = Number(req.query.year);
+    const month = Number(req.query.month);
+    if (hasMonth && !(Number.isInteger(year) && Number.isInteger(month) && month >= 1 && month <= 12)) {
+      return res.status(400).json({ error: 'year and month must both be given; month must be 1–12' });
+    }
+
+    const [menu] = hasMonth
+      ? await sql`
+          SELECT * FROM menus WHERE status = 'PUBLISHED' AND year = ${year} AND month = ${month}
+          LIMIT 1
+        `
+      : await sql`
+          SELECT * FROM menus WHERE status = 'PUBLISHED'
+          ORDER BY year DESC, month DESC LIMIT 1
+        `;
     if (!menu) return res.status(404).json({ error: 'No published menu found' });
 
     const days = await sql`
@@ -592,7 +640,8 @@ router.get('/published/current', async (req, res) => {
     `;
     const items = days.length > 0
       ? await sql`
-          SELECT mdi.*, r.name AS recipe_name, r.category, r.protein_group, r.servings
+          SELECT mdi.*, r.name AS recipe_name, r.category, r.protein_group,
+                 r.base_servings AS servings
           FROM menu_day_items mdi
           JOIN recipes r ON r.id = mdi.recipe_id
           WHERE mdi.menu_day_id = ANY(${days.map(d => d.id)})
@@ -603,10 +652,43 @@ router.get('/published/current', async (req, res) => {
     const byDay = {};
     for (const item of items) (byDay[item.menu_day_id] ??= []).push(item);
 
+    // Ingredients for every distinct recipe on the published menu.
+    const recipeIds = [...new Set(items.map(i => i.recipe_id))];
+    const ingredientRows = recipeIds.length > 0
+      ? await sql`
+          SELECT r.id AS recipe_id, r.name AS recipe_name, r.base_servings,
+                 ri.ingredient_name, ri.quantity_per_100_svgs, ri.unit
+          FROM recipes r
+          LEFT JOIN recipe_ingredients ri ON ri.recipe_id = r.id
+          WHERE r.id = ANY(${recipeIds})
+          ORDER BY r.name, ri.ingredient_name
+        `
+      : [];
+
+    const byRecipe = new Map();
+    for (const row of ingredientRows) {
+      if (!byRecipe.has(row.recipe_id)) {
+        byRecipe.set(row.recipe_id, {
+          recipe_id: row.recipe_id,
+          recipe_name: row.recipe_name,
+          base_servings: row.base_servings,
+          ingredients: [],
+        });
+      }
+      if (row.ingredient_name) {
+        byRecipe.get(row.recipe_id).ingredients.push({
+          ingredient_name: row.ingredient_name,
+          quantity_per_100_svgs: row.quantity_per_100_svgs,
+          unit: row.unit,
+        });
+      }
+    }
+
     res.set('Cache-Control', 'no-store');
     res.json({
       ...menu,
       days: days.map(d => ({ ...d, items: byDay[d.id] ?? [] })),
+      ingredients: [...byRecipe.values()],
     });
   } catch (err) {
     console.error(err);
@@ -773,6 +855,7 @@ router.post('/:id/days/:dayId/suggestions', requireAuth('NUTRITION_MANAGER', 'AD
     // create a fresh repeat. The query is bounded by the longest cycle, then
     // filtered per-category in JS.
     const [day] = await sql`SELECT service_date FROM menu_days WHERE id = ${req.params.dayId}`;
+    const cycles = await loadRepeatCycles();
     const recentItems = day ? await sql`
       SELECT mdi.recipe_id, r.category,
              MIN(ABS(md.service_date - ${day.service_date}::date)) AS day_gap
@@ -781,12 +864,12 @@ router.post('/:id/days/:dayId/suggestions', requireAuth('NUTRITION_MANAGER', 'AD
       JOIN recipes   r  ON r.id  = mdi.recipe_id
       WHERE md.menu_id = ${req.params.id}
         AND md.id != ${req.params.dayId}
-        AND ABS(md.service_date - ${day.service_date}::date) <= ${MAX_REPEAT_CYCLE_DAYS}
+        AND ABS(md.service_date - ${day.service_date}::date) <= ${maxRepeatCycle(cycles)}
       GROUP BY mdi.recipe_id, r.category
     ` : [];
     const recentlyUsedIds = new Set(
       recentItems
-        .filter(r => Number(r.day_gap) <= repeatCycleFor(r.category))
+        .filter(r => Number(r.day_gap) <= repeatCycleFor(r.category, cycles))
         .map(r => r.recipe_id)
     );
 
@@ -1065,6 +1148,20 @@ router.patch('/:id/days/:dayId/actuals', requireAuth('NUTRITION_MANAGER', 'ADMIN
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to update actuals' });
+  }
+});
+
+// GET /api/menus/:id/ingredient-usage  [NUTRITION_MANAGER, DIETITIAN, ADMIN]
+// Per-ingredient usage counts for the month, flagging ingredients that only
+// one recipe on the menu uses. Any menu status. See services/ingredientUsage.js.
+router.get('/:id/ingredient-usage', requireAuth('NUTRITION_MANAGER', 'DIETITIAN', 'ADMIN'), async (req, res) => {
+  try {
+    const menu = await loadMenu(res, req.params.id);
+    if (!menu) return;
+    res.json(await buildIngredientUsage(menu));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to build ingredient usage' });
   }
 });
 

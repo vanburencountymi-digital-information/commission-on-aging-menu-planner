@@ -1,8 +1,9 @@
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { X, Search, Plus, Sparkles, Snowflake } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { X, Search, Plus, Sparkles, Snowflake, Clock } from 'lucide-react';
 import { format } from 'date-fns';
-import { menusApi, recipesApi } from '../../lib/api';
+import { menusApi, recipesApi, settingsApi } from '../../lib/api';
 import RecipeChip from './RecipeChip';
 import SuggestionsModal from './SuggestionsModal';
 
@@ -26,10 +27,16 @@ function toDateStr(v) {
   return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const COOLDOWN_SHORT = { HOT_ENTREE: 'Hot', COLD_ENTREE: 'Cold', SIDE: 'Sides', FRUIT: 'Fruit', BREAD: 'Bread', DESSERT: 'Dessert' };
+
 export default function DayEditor({ menuId, menuDay, menuStatus, onClose }) {
   const [search, setSearch] = useState(INITIAL_SEARCH);
   const [activeSlot, setActiveSlot] = useState(null);
   const [suggestConflict, setSuggestConflict] = useState(null); // conflict object | null
+  // Set when the API blocks an add because the recipe is in cooldown:
+  // { recipeId, mealType, cooldown } — cooldown carries the server's reason.
+  const [blockedAdd, setBlockedAdd] = useState(null);
   const qc = useQueryClient();
 
   const { data: allRecipes = [] } = useQuery({
@@ -38,17 +45,35 @@ export default function DayEditor({ menuId, menuDay, menuStatus, onClose }) {
     staleTime: 5 * 60 * 1000,
   });
 
+  const { data: cooldownRows = [] } = useQuery({
+    queryKey: ['cooldowns'],
+    queryFn: settingsApi.getCooldowns,
+    staleTime: 5 * 60 * 1000,
+  });
+  const cooldowns = useMemo(
+    () => Object.fromEntries(cooldownRows.map(r => [r.category, r.cooldown_days])),
+    [cooldownRows]
+  );
+
   const isLocked = LOCKED.includes(menuStatus);
 
   const addItem = useMutation({
-    mutationFn: ({ recipeId, mealType }) =>
-      menusApi.addItem(menuId, menuDay.id, { recipe_id: recipeId, meal_type: mealType }),
+    mutationFn: ({ recipeId, mealType, override = false }) =>
+      menusApi.addItem(menuId, menuDay.id, { recipe_id: recipeId, meal_type: mealType, override }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['menu'] });
       qc.invalidateQueries({ queryKey: ['nutrition'] });
       qc.invalidateQueries({ queryKey: ['day-nutrition'] });
       setSearch(INITIAL_SEARCH);
       setActiveSlot(null);
+      setBlockedAdd(null);
+    },
+    onError: (err, vars) => {
+      const body = err.response?.data;
+      if (err.response?.status === 409 && body?.code === 'RECIPE_COOLDOWN') {
+        setBlockedAdd({ recipeId: vars.recipeId, mealType: vars.mealType, cooldown: body.cooldown });
+        setActiveSlot(null);
+      }
     },
   });
 
@@ -64,27 +89,28 @@ export default function DayEditor({ menuId, menuDay, menuStatus, onClose }) {
   const dateStr = toDateStr(menuDay.service_date);
   const conflicts = menuDay.conflicts ?? [];
 
-  // Build a map of recipeId → service_date for any recipe used within ±21 days
-  // of this day (excluding the current day itself). Used to warn in the dropdown.
+  // Map of recipeId → { date, cooldown } for recipes on this month's menu that
+  // fall within their own category's configured cooldown of this day (excluding
+  // this day itself). Used to warn in the dropdown. Uses only the loaded month;
+  // the API also checks other months and blocks on add.
   const recentlyUsed = useMemo(() => {
     const menuData = qc.getQueryData(['menu', menuId]);
     const allDays = menuData?.days ?? [];
     const d = new Date(dateStr + 'T00:00:00Z');
-    const winStart = new Date(d); winStart.setUTCDate(d.getUTCDate() - 21);
-    const winEnd   = new Date(d); winEnd.setUTCDate(d.getUTCDate() + 21);
-    const map = new Map(); // recipeId → nearest used dateStr
+    const map = new Map();
     for (const day of allDays) {
       if (day.id === menuDay.id) continue;
       const ds = toDateStr(day.service_date);
-      const dayDate = new Date(ds + 'T00:00:00Z');
-      if (dayDate >= winStart && dayDate <= winEnd) {
-        for (const item of day.items ?? []) {
-          if (!map.has(item.recipe_id)) map.set(item.recipe_id, ds);
-        }
+      const gap = Math.round(Math.abs(new Date(ds + 'T00:00:00Z') - d) / DAY_MS);
+      for (const item of day.items ?? []) {
+        const cooldown = cooldowns[item.category];
+        if (cooldown == null || gap > cooldown) continue;
+        const prev = map.get(item.recipe_id);
+        if (!prev || gap < prev.gap) map.set(item.recipe_id, { date: ds, gap, cooldown });
       }
     }
     return map;
-  }, [qc, menuId, menuDay.id, dateStr]);
+  }, [qc, menuId, menuDay.id, dateStr, cooldowns]);
 
   function suggestions(slotCategory, slotType) {
     const q = search[slotType].toLowerCase().trim();
@@ -125,6 +151,46 @@ export default function DayEditor({ menuId, menuDay, menuStatus, onClose }) {
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {/* Cooldown indicator — tells planners the repeat rule is active */}
+        {!isLocked && cooldownRows.length > 0 && (
+          <div className="flex items-start gap-2 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-2 py-1.5">
+            <Clock size={12} className="mt-0.5 flex-shrink-0 text-slate-500" />
+            <div className="flex-1">
+              <span className="font-semibold">Recipe cooldown on:</span>{' '}
+              {cooldownRows.map(r => `${COOLDOWN_SHORT[r.category] ?? r.label} ${r.cooldown_days}d`).join(' · ')}
+            </div>
+            <Link to="/repeat-rules" className="text-slate-500 hover:text-slate-800 underline flex-shrink-0">
+              Rules
+            </Link>
+          </div>
+        )}
+
+        {/* Blocked add — recipe still in cooldown */}
+        {blockedAdd && (
+          <div className="text-xs p-2.5 rounded border bg-amber-50 border-amber-300 text-amber-800">
+            <p className="font-semibold mb-0.5">Recipe in cooldown — not added</p>
+            <p>{blockedAdd.cooldown.message}</p>
+            <div className="flex gap-2 mt-2">
+              <button
+                onClick={() => addItem.mutate({ recipeId: blockedAdd.recipeId, mealType: blockedAdd.mealType, override: true })}
+                disabled={addItem.isPending}
+                className="px-2 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-medium disabled:opacity-50"
+              >
+                {addItem.isPending ? 'Adding…' : 'Add anyway'}
+              </button>
+              <button
+                onClick={() => setBlockedAdd(null)}
+                className="px-2 py-1 rounded border border-amber-300 hover:bg-amber-100 font-medium"
+              >
+                Pick another
+              </button>
+            </div>
+            <p className="mt-1.5 text-[10px] text-amber-700">
+              "Add anyway" still records a repeat warning for the dietitian's review.
+            </p>
+          </div>
+        )}
+
         {/* Conflicts */}
         {conflicts.length > 0 && (
           <div>
@@ -319,7 +385,8 @@ function SlotSection({ label, type, bg, items, isLocked, searchText, onSearchCha
           {isActive && suggestions.length > 0 && (
             <div className="absolute top-full left-0 right-0 z-50 bg-white border rounded-md shadow-lg mt-0.5 overflow-hidden max-h-56 overflow-y-auto">
               {suggestions.map(r => {
-                const usedOn = recentlyUsed?.get(r.id);
+                const recent = recentlyUsed?.get(r.id);
+                const usedOn = recent && format(new Date(recent.date + 'T12:00:00Z'), 'MMM d');
                 return (
                   <button
                     key={r.id}
@@ -333,7 +400,12 @@ function SlotSection({ label, type, bg, items, isLocked, searchText, onSearchCha
                       {r.name}
                     </span>
                     {usedOn && (
-                      <span className="text-amber-500 text-xs flex-shrink-0">⚠ used {usedOn}</span>
+                      <span
+                        className="text-amber-500 text-xs flex-shrink-0"
+                        title={`Within the ${recent.cooldown}-day cooldown — adding it will ask you to confirm`}
+                      >
+                        ⚠ used {usedOn} · {recent.cooldown}d cooldown
+                      </span>
                     )}
                   </button>
                 );

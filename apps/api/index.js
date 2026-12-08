@@ -6,6 +6,7 @@ import express from 'express';
 import helmet from 'helmet';
 import authRouter from './routes/auth.js';
 import menusRouter from './routes/menus.js';
+import settingsRouter from './routes/settings.js';
 import recipesRouter from './routes/recipes.js';
 import nutritionRouter from './routes/nutrition.js';
 import approvalRouter from './routes/approval.js';
@@ -66,6 +67,7 @@ app.use('/api/users', usersRouter);
 app.use('/api/help', helpRouter);
 app.use('/api/frozen-stock', frozenStockRouter);
 app.use('/api/usda', usdaRouter);
+app.use('/api/settings', settingsRouter);
 
 // Unknown /api paths get a JSON 404 rather than falling through to the SPA.
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

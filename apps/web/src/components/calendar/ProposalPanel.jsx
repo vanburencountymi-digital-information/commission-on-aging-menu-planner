@@ -51,7 +51,7 @@ export default function ProposalPanel({ proposal, menuId, menuDays, onClose }) {
 
     try {
       for (const s of day.suggestions) {
-        await menusApi.addItem(menuId, dayId, { recipe_id: s.recipe_id, meal_type: s.meal_type });
+        await menusApi.addItem(menuId, dayId, { recipe_id: s.recipe_id, meal_type: s.meal_type, override: true });
       }
       setAccepted(prev => new Set(prev).add(date));
       qc.invalidateQueries({ queryKey: ['menu'] });

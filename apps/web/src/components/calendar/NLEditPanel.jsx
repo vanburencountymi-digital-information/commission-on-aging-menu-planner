@@ -85,6 +85,7 @@ export default function NLEditPanel({ menuId, menuDays, onChangesApplied, embedd
             await menusApi.addItem(menuId, day.id, {
               recipe_id: change.recipe_id,
               meal_type: change.meal_type,
+              override: true, // reviewed AI change; cooldown repeats are still flagged
             });
           }
         }

@@ -41,7 +41,8 @@ export const menusApi = {
   getDayNutrition:  (id, dayId)       => http.get(`/api/menus/${id}/days/${dayId}/nutrition`).then(r => r.data),
   publish:          (id)              => http.post(`/api/menus/${id}/publish`).then(r => r.data),
   archive:          (id)              => http.post(`/api/menus/${id}/archive`).then(r => r.data),
-  currentPublished: ()                => http.get('/api/menus/published/current').then(r => r.data),
+  currentPublished: (params)          => http.get('/api/menus/published/current', { params }).then(r => r.data),
+  publishedMonths:  ()                => http.get('/api/menus/published/months').then(r => r.data),
   reviewSummary:      (id)            => http.get(`/api/menus/${id}/review-summary`).then(r => r.data),
   generateNarrative:  (id)            => http.post(`/api/menus/${id}/generate-narrative`).then(r => r.data),
   saveNarrative:      (id, narrative) => http.patch(`/api/menus/${id}/narrative`, { narrative }).then(r => r.data),
@@ -102,4 +103,13 @@ export const recipesApi = {
   bulkSetVendor:   (recipe_ids, vendor)      => http.post('/api/recipes/bulk-set-vendor', { recipe_ids, vendor }).then(r => r.data),
   importRecipe:    (data)                    => http.post('/api/recipes/import', data).then(r => r.data),
   pendingReview:   ()                        => http.get('/api/recipes/pending-review').then(r => r.data),
+};
+
+export const settingsApi = {
+  getCooldowns:    ()          => http.get('/api/settings/cooldowns').then(r => r.data),
+  updateCooldowns: (cooldowns) => http.put('/api/settings/cooldowns', { cooldowns }).then(r => r.data),
+};
+
+export const ingredientUsageApi = {
+  get: (menuId) => http.get(`/api/menus/${menuId}/ingredient-usage`).then(r => r.data),
 };

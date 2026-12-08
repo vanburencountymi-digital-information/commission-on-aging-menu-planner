@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import sql from '../db/client.js';
-import { REPEAT_CYCLE_DAYS, repeatCycleFor } from './repeatCycles.js';
+import { repeatCycleFor, loadRepeatCycles } from './repeatCycles.js';
 import { checkDRICompliance } from './compliance.js';
 
 const MONTH_NAMES = [
@@ -19,10 +19,11 @@ const OAA_TARGETS_TEXT = `
 - Potassium:     ≥ 1,167 mg
 - Saturated Fat: < 10% of calories`.trim();
 
-const CONFLICT_RULES_TEXT = `
+// Built per call so the RECIPE_REPEAT line reflects the configured cooldown days.
+const conflictRulesText = (c) => `
 1. PROTEIN_CONFLICT (Error): Same protein group cannot appear in both HOT and COLD entree on the same day.
 2. FISH_FREQUENCY (Warning): Fish protein ≤ 2 times per Mon–Fri week.
-3. RECIPE_REPEAT (Warning): A recipe should not reappear within its category's repeat cycle — HOT_ENTREE ${REPEAT_CYCLE_DAYS.HOT_ENTREE} days, COLD_ENTREE ${REPEAT_CYCLE_DAYS.COLD_ENTREE} days, SIDE ${REPEAT_CYCLE_DAYS.SIDE} days, DESSERT ${REPEAT_CYCLE_DAYS.DESSERT} days, FRUIT ${REPEAT_CYCLE_DAYS.FRUIT} days, BREAD ${REPEAT_CYCLE_DAYS.BREAD} days.
+3. RECIPE_REPEAT (Warning): A recipe should not reappear within its category's repeat cycle — HOT_ENTREE ${c.HOT_ENTREE} days, COLD_ENTREE ${c.COLD_ENTREE} days, SIDE ${c.SIDE} days, DESSERT ${c.DESSERT} days, FRUIT ${c.FRUIT} days, BREAD ${c.BREAD} days.
 4. WEEKLY_REPEAT (Warning): The same FRUIT or BREAD recipe should not appear 3 or more times in one Mon–Fri week.`.trim();
 
 const SUBMIT_TOOL = {
@@ -162,6 +163,7 @@ const REVIEW_SUMMARY_TOOL = {
 
 export async function generateRDSummary({ menu, days, nutritionDays, conflicts }) {
   const client = getClient();
+  const cycles = await loadRepeatCycles();
 
   const monthName = MONTH_NAMES[menu.month - 1];
 
@@ -195,7 +197,7 @@ export async function generateRDSummary({ menu, days, nutritionDays, conflicts }
     const prev = seenRecipes[item.recipe_id];
     if (prev) {
       const daysDiff = Math.round((new Date(item.date) - new Date(prev)) / 86400000);
-      const cycleDays = repeatCycleFor(item.category);
+      const cycleDays = repeatCycleFor(item.category, cycles);
       if (daysDiff <= cycleDays) {
         repeatWarnings.push(`${item.recipe_name}: appeared on ${prev} and ${item.date} (${daysDiff} days apart, ${cycleDays}-day cycle)`);
       }
@@ -234,8 +236,8 @@ export async function generateRDSummary({ menu, days, nutritionDays, conflicts }
     FRUIT: 'fruit', BREAD: 'bread', DESSERT: 'desserts',
   };
   const poolWarnings = recipeCounts
-    .filter(rc => POOL_CATEGORY_LABELS[rc.category] && rc.cnt < repeatCycleFor(rc.category))
-    .map(rc => `Only ${rc.cnt} active ${POOL_CATEGORY_LABELS[rc.category]} in the database — the ${repeatCycleFor(rc.category)}-day repeat cycle cannot be fully satisfied; consider adding more recipes`);
+    .filter(rc => POOL_CATEGORY_LABELS[rc.category] && rc.cnt < repeatCycleFor(rc.category, cycles))
+    .map(rc => `Only ${rc.cnt} active ${POOL_CATEGORY_LABELS[rc.category]} in the database — the ${repeatCycleFor(rc.category, cycles)}-day repeat cycle cannot be fully satisfied; consider adding more recipes`);
 
   const prompt = `You are reviewing a submitted COA meal program menu on behalf of the program dietitian.
 
@@ -533,7 +535,7 @@ Description: ${conflict.description}
 ${currentItemsText}
 
 ## OAA Conflict Rules
-${CONFLICT_RULES_TEXT}
+${conflictRulesText(await loadRepeatCycles())}
 
 ## Available Replacement Recipes (same categories, not recently used)
 ${recipeList || '  None available.'}
@@ -667,7 +669,7 @@ ${conflicts.length > 0 ? conflicts.map(c => `  [${c.severity}] ${c.description}`
 ${buildRecipeContext(recipes)}
 
 ## OAA Conflict Rules
-${CONFLICT_RULES_TEXT}
+${conflictRulesText(await loadRepeatCycles())}
 
 ## OAA DRI Targets
 ${OAA_TARGETS_TEXT}
@@ -944,7 +946,7 @@ ${serviceDates.map(d => `  - ${d}`).join('\n')}
 ${OAA_TARGETS_TEXT}
 
 ## Conflict Rules
-${CONFLICT_RULES_TEXT}
+${conflictRulesText(await loadRepeatCycles())}
 
 ## Already Placed Items (do NOT suggest replacements for occupied slots)
 ${existingLines.length > 0 ? existingLines.join('\n') : '  None placed yet.'}

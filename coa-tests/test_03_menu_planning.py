@@ -298,8 +298,10 @@ def run() -> list:
         r1 = httpx.post(f'{API_URL}/api/menus/{menu_id}/days/{day1_id}/items',
                          json={'recipe_id': hot_recipe, 'meal_type': 'HOT'}, cookies=nm)
         # Add same recipe to day2
+        # override = "Add anyway": the cooldown would otherwise block this (409);
+        # the overridden add must still record a RECIPE_REPEAT conflict.
         r2, ms = timed(httpx.post, f'{API_URL}/api/menus/{menu_id}/days/{day2_id}/items',
-                       json={'recipe_id': hot_recipe, 'meal_type': 'HOT'}, cookies=nm)
+                       json={'recipe_id': hot_recipe, 'meal_type': 'HOT', 'override': True}, cookies=nm)
         conflicts = r2.json().get('conflicts', []) if r2.status_code == 201 else []
         has_repeat = any(c.get('conflict_type') == 'RECIPE_REPEAT' for c in conflicts)
         record(results, '3.7.1', 'POST', '/api/menus/{id}/days/{day_id}/items (RECIPE_REPEAT)',
@@ -334,7 +336,7 @@ def run() -> list:
         fish_conflicts = []
         for day in days_list[:3]:
             rr = httpx.post(f'{API_URL}/api/menus/{menu_id}/days/{day["id"]}/items',
-                            json={'recipe_id': fish_recipe, 'meal_type': 'HOT'}, cookies=nm)
+                            json={'recipe_id': fish_recipe, 'meal_type': 'HOT', 'override': True}, cookies=nm)
             if rr.status_code == 201:
                 fish_conflicts.extend(rr.json().get('conflicts', []))
         has_fish = any(c.get('conflict_type') == 'FISH_FREQUENCY' for c in fish_conflicts)

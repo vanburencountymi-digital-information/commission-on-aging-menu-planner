@@ -9,6 +9,7 @@ import NutritionPanel from '../components/nutrition/NutritionPanel';
 import DailyNutritionSummary from '../components/nutrition/DailyNutritionSummary';
 import { MenuEditProvider } from '../contexts/MenuEditContext';
 import OrderListPanel from '../components/calendar/OrderListPanel';
+import IngredientUsagePanel from '../components/calendar/IngredientUsagePanel';
 import MonthNav from '../components/ui/MonthNav';
 import StatusBadge from '../components/ui/StatusBadge';
 
@@ -157,6 +158,7 @@ export default function MenuCalendar() {
   });
 
   const [showOrderList, setShowOrderList] = useState(false);
+  const [showUsage, setShowUsage] = useState(false);
   const [narrativeDraft, setNarrativeDraft] = useState('');
   const [narrativeSaved, setNarrativeSaved] = useState(false);
 
@@ -304,7 +306,7 @@ export default function MenuCalendar() {
             )}
             {['APPROVED', 'PUBLISHED'].includes(menu?.status) && canEdit && (
               <button
-                onClick={() => { setShowOrderList(v => !v); setSelectedDayId(null); }}
+                onClick={() => { setShowOrderList(v => !v); setShowUsage(false); setSelectedDayId(null); }}
                 className={`px-4 py-1.5 text-sm rounded-md transition-colors ${
                   showOrderList
                     ? 'bg-slate-700 text-white'
@@ -312,6 +314,18 @@ export default function MenuCalendar() {
                 }`}
               >
                 📦 Order List
+              </button>
+            )}
+            {menu && ['NUTRITION_MANAGER', 'DIETITIAN', 'ADMIN'].includes(user?.role) && (
+              <button
+                onClick={() => { setShowUsage(v => !v); setShowOrderList(false); setSelectedDayId(null); }}
+                className={`px-4 py-1.5 text-sm rounded-md transition-colors ${
+                  showUsage
+                    ? 'bg-slate-700 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-300'
+                }`}
+              >
+                🧾 Ingredient Usage
               </button>
             )}
             {menu?.status === 'PUBLISHED' && (
@@ -472,6 +486,13 @@ export default function MenuCalendar() {
           menuYear={year}
           menuMonth={month}
           onClose={() => setShowOrderList(false)}
+        />
+      ) : showUsage && menu ? (
+        <IngredientUsagePanel
+          menuId={menu.id}
+          menuYear={year}
+          menuMonth={month}
+          onClose={() => setShowUsage(false)}
         />
       ) : (
         menu && <NutritionPanel menuId={menu.id} />

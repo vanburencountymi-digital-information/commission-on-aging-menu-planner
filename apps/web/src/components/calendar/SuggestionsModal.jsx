@@ -34,6 +34,7 @@ export default function SuggestionsModal({ menuId, dayId, conflict, dayItems, on
       await menusApi.addItem(menuId, dayId, {
         recipe_id: suggestion.with_recipe_id,
         meal_type: suggestion.meal_type,
+        override: true, // reviewed AI change; cooldown repeats are still flagged
       });
       await qc.invalidateQueries({ queryKey: ['menu'] });
       await qc.invalidateQueries({ queryKey: ['nutrition'] });

@@ -1,3 +1,167 @@
 @import "tailwindcss";
 
+/*
+ * App color theme: muted forest green on soft green-white.
+ *
+ * Components use stock Tailwind color names (gray, slate, blue, violet, ...).
+ * Instead of editing every class, the scales those names point to are
+ * redefined here, so every component (including new ones) picks up the theme.
+ *
+ *   slate         dark green sidebar            (slate-900 = #20372f)
+ *   gray          green-tinted neutrals         (gray-50 = #f6f7f5 page background)
+ *   blue, indigo,
+ *   green, emerald,
+ *   teal          primary green                 (600 = #32695e buttons, 50 = #eaf7ef selected)
+ *   violet        muted lavender                (50 = #f0eff8)
+ *   sky, cyan     soft info blue                (50 = #f1f7fb)
+ *
+ * red, amber, orange, yellow, pink and purple keep Tailwind's defaults so
+ * warnings, errors and meal-type colors stay distinct.
+ */
+@theme {
+  --font-sans: "Noto Sans", ui-sans-serif, system-ui, sans-serif;
 
+  /* Softer, rounder corners */
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+
+  /* Sidebar / dark surfaces */
+  --color-slate-50:  #f6f9f7;
+  --color-slate-100: #eef5ef;
+  --color-slate-200: #dde5e0;
+  --color-slate-300: #c3cfc9;
+  --color-slate-400: #9aaba3;
+  --color-slate-500: #6c8178;
+  --color-slate-600: #4f665c;
+  --color-slate-700: #3c5149;
+  --color-slate-800: #2b463c;
+  --color-slate-900: #20372f;
+  --color-slate-950: #152620;
+
+  /* Neutrals */
+  --color-gray-50:  #f6f7f5;
+  --color-gray-100: #eef2ee;
+  --color-gray-200: #dde3de;
+  --color-gray-300: #c5cec8;
+  --color-gray-400: #949e97;
+  --color-gray-500: #6b7a70;
+  --color-gray-600: #536158;
+  --color-gray-700: #3e4b44;
+  --color-gray-800: #2a3731;
+  --color-gray-900: #1d2a25;
+  --color-gray-950: #111a16;
+
+  /* Primary green */
+  --color-blue-50:  #eaf7ef;
+  --color-blue-100: #d5e7dc;
+  --color-blue-200: #b9d4c4;
+  --color-blue-300: #91b6a2;
+  --color-blue-400: #729a83;
+  --color-blue-500: #4a7f70;
+  --color-blue-600: #32695e;
+  --color-blue-700: #2a5a50;
+  --color-blue-800: #234a42;
+  --color-blue-900: #1d3d37;
+  --color-blue-950: #12281f;
+
+  --color-indigo-50:  var(--color-blue-50);
+  --color-indigo-100: var(--color-blue-100);
+  --color-indigo-200: var(--color-blue-200);
+  --color-indigo-300: var(--color-blue-300);
+  --color-indigo-400: var(--color-blue-400);
+  --color-indigo-500: var(--color-blue-500);
+  --color-indigo-600: var(--color-blue-600);
+  --color-indigo-700: var(--color-blue-700);
+  --color-indigo-800: var(--color-blue-800);
+  --color-indigo-900: var(--color-blue-900);
+  --color-indigo-950: var(--color-blue-950);
+
+  --color-green-50:  var(--color-blue-50);
+  --color-green-100: var(--color-blue-100);
+  --color-green-200: var(--color-blue-200);
+  --color-green-300: var(--color-blue-300);
+  --color-green-400: var(--color-blue-400);
+  --color-green-500: var(--color-blue-500);
+  --color-green-600: var(--color-blue-600);
+  --color-green-700: var(--color-blue-700);
+  --color-green-800: var(--color-blue-800);
+  --color-green-900: var(--color-blue-900);
+  --color-green-950: var(--color-blue-950);
+
+  --color-emerald-50:  var(--color-blue-50);
+  --color-emerald-100: var(--color-blue-100);
+  --color-emerald-200: var(--color-blue-200);
+  --color-emerald-300: var(--color-blue-300);
+  --color-emerald-400: var(--color-blue-400);
+  --color-emerald-500: var(--color-blue-500);
+  --color-emerald-600: var(--color-blue-600);
+  --color-emerald-700: var(--color-blue-700);
+  --color-emerald-800: var(--color-blue-800);
+  --color-emerald-900: var(--color-blue-900);
+  --color-emerald-950: var(--color-blue-950);
+
+  --color-teal-50:  var(--color-blue-50);
+  --color-teal-100: var(--color-blue-100);
+  --color-teal-200: var(--color-blue-200);
+  --color-teal-300: var(--color-blue-300);
+  --color-teal-400: var(--color-blue-400);
+  --color-teal-500: var(--color-blue-500);
+  --color-teal-600: var(--color-blue-600);
+  --color-teal-700: var(--color-blue-700);
+  --color-teal-800: var(--color-blue-800);
+  --color-teal-900: var(--color-blue-900);
+  --color-teal-950: var(--color-blue-950);
+
+  /* Lavender (AI features, source day) */
+  --color-violet-50:  #f0eff8;
+  --color-violet-100: #e4e1f2;
+  --color-violet-200: #cfcae6;
+  --color-violet-300: #b3abd5;
+  --color-violet-400: #9489bf;
+  --color-violet-500: #7a6ea8;
+  --color-violet-600: #665a93;
+  --color-violet-700: #554b7c;
+  --color-violet-800: #463e65;
+  --color-violet-900: #3a3453;
+  --color-violet-950: #241f36;
+
+  /* Soft info blue */
+  --color-sky-50:  #f1f7fb;
+  --color-sky-100: #e3eef6;
+  --color-sky-200: #c9dded;
+  --color-sky-300: #a5c5de;
+  --color-sky-400: #7ca7c9;
+  --color-sky-500: #5b8bb1;
+  --color-sky-600: #477396;
+  --color-sky-700: #3b5e7a;
+  --color-sky-800: #334f65;
+  --color-sky-900: #2c4254;
+  --color-sky-950: #1d2b38;
+
+  --color-cyan-50:  var(--color-sky-50);
+  --color-cyan-100: var(--color-sky-100);
+  --color-cyan-200: var(--color-sky-200);
+  --color-cyan-300: var(--color-sky-300);
+  --color-cyan-400: var(--color-sky-400);
+  --color-cyan-500: var(--color-sky-500);
+  --color-cyan-600: var(--color-sky-600);
+  --color-cyan-700: var(--color-sky-700);
+  --color-cyan-800: var(--color-sky-800);
+  --color-cyan-900: var(--color-sky-900);
+  --color-cyan-950: var(--color-sky-950);
+}
+
+@layer base {
+  /* Tailwind v4 makes a bare `border` use the text color; use a soft neutral
+     instead, as the design does. Explicit border colors still win. */
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    border-color: var(--color-gray-200);
+  }
+
+  body {
+    color: var(--color-gray-900);
+    background-color: var(--color-gray-50);
+    -webkit-font-smoothing: antialiased;
+  }
+}

@@ -1,5 +1,5 @@
 import sql from '../db/client.js';
-import { repeatCycleFor, WEEKLY_REPEAT_CATEGORIES } from './repeatCycles.js';
+import { findCooldownViolation, WEEKLY_REPEAT_CATEGORIES } from './repeatCycles.js';
 
 // Run all conflict rules against a newly inserted menu_day_item.
 // Persists any violations to the conflicts table and returns them.
@@ -64,28 +64,20 @@ export async function checkConflicts(menuId, menuDayId, menuDayItemId) {
     }
   }
 
-  // Rule 3 — Same recipe within its category's repeat cycle (WARNING)
+  // Rule 3 — Same recipe within its category's configured cooldown (WARNING).
+  // Adds that hit this are normally blocked in POST .../items unless the user
+  // overrides; the warning is still recorded so the RD sees the repeat.
   const d = new Date((item.service_date instanceof Date ? item.service_date.toISOString() : String(item.service_date)).slice(0, 10) + 'T00:00:00Z');
-  const cycleDays = repeatCycleFor(item.category);
-  const winStart = new Date(d);
-  winStart.setUTCDate(d.getUTCDate() - cycleDays);
-  const winEnd = new Date(d);
-  winEnd.setUTCDate(d.getUTCDate() + cycleDays);
-
-  const repeat = await sql`
-    SELECT md.service_date FROM menu_day_items mdi
-    JOIN menu_days md ON md.id = mdi.menu_day_id
-    WHERE mdi.recipe_id = ${item.recipe_id}
-      AND mdi.id != ${menuDayItemId}
-      AND md.service_date BETWEEN ${winStart.toISOString().slice(0, 10)}
-                              AND ${winEnd.toISOString().slice(0, 10)}
-    LIMIT 1
-  `;
-  if (repeat.length > 0) {
+  const cooldown = await findCooldownViolation({
+    recipeId: item.recipe_id,
+    serviceDate: d.toISOString().slice(0, 10),
+    excludeItemId: menuDayItemId,
+  });
+  if (cooldown) {
     violations.push({
       severity: 'WARNING',
       conflict_type: 'RECIPE_REPEAT',
-      description: `"${item.recipe_name}" also appears on ${repeat[0].service_date}, within the ${cycleDays}-day repeat window for ${item.category}.`,
+      description: cooldown.message,
     });
   }
 
