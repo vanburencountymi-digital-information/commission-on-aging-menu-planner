@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { menusApi } from '../lib/api';
 
@@ -25,6 +26,17 @@ const MONTH_NAMES = [
   '', 'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
+
+// Default month to show: this month if published, else the nearest upcoming
+// published month, else the most recent past one. `months` is sorted oldest first.
+function defaultMonth(months) {
+  const now = new Date();
+  const today = now.getFullYear() * 12 + now.getMonth(); // month index, 0-based month
+  const key = m => m.year * 12 + (m.month - 1);
+  return months.find(m => key(m) >= today) ?? months[months.length - 1];
+}
+
+const monthValue = m => `${m.year}-${m.month}`;
 
 function buildWeeks(year, month, days) {
   const byDate = {};
@@ -111,11 +123,27 @@ function KitchenCell({ dateStr, menuDay, inMonth }) {
 }
 
 export default function KitchenView() {
-  const { data: menu, isLoading, error } = useQuery({
-    queryKey: ['kitchen-current'],
-    queryFn: menusApi.currentPublished,
+  const [picked, setPicked] = useState(null); // { year, month } chosen in the picker
+
+  const { data: months, isLoading: monthsLoading, error: monthsError } = useQuery({
+    queryKey: ['kitchen-months'],
+    queryFn: menusApi.publishedMonths,
     staleTime: 5 * 60 * 1000,
   });
+
+  const selected = picked ?? (months?.length ? defaultMonth(months) : null);
+
+  const { data: menu, isLoading: menuLoading, error: menuError } = useQuery({
+    queryKey: ['kitchen-menu', selected?.year, selected?.month],
+    queryFn: () => menusApi.currentPublished({ year: selected.year, month: selected.month }),
+    enabled: !!selected,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const isLoading = monthsLoading || (!!selected && menuLoading);
+  // No published months at all reads the same as the route's 404.
+  const error = monthsError ?? menuError ??
+    (months && months.length === 0 ? { response: { status: 404 } } : null);
 
   if (isLoading) {
     return (
@@ -158,14 +186,33 @@ export default function KitchenView() {
           </h1>
           <p className="text-xs text-gray-400 mt-0.5">Published menu · read-only</p>
         </div>
-        <a
-          href={pdfUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white text-sm font-medium rounded-lg transition-colors"
-        >
-          Print Menu PDF
-        </a>
+        <div className="flex items-center gap-3">
+          <label className="flex items-center gap-2 text-sm text-gray-600">
+            Month
+            <select
+              value={monthValue(menu)}
+              onChange={e => {
+                const m = months.find(x => monthValue(x) === e.target.value);
+                if (m) setPicked({ year: m.year, month: m.month });
+              }}
+              className="border rounded-lg px-2 py-1.5 text-sm bg-white"
+            >
+              {months.map(m => (
+                <option key={m.id} value={monthValue(m)}>
+                  {MONTH_NAMES[m.month]} {m.year}
+                </option>
+              ))}
+            </select>
+          </label>
+          <a
+            href={pdfUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white text-sm font-medium rounded-lg transition-colors"
+          >
+            Print Menu PDF
+          </a>
+        </div>
       </div>
 
       {/* Calendar */}

@@ -594,16 +594,45 @@ router.get('/:id/export/pdf', async (req, res) => {
     if (!res.headersSent) res.status(500).json({ error: 'Failed to generate PDF' });
   }
 });
-// GET /api/menus/published/current  [no auth — kitchen staff landing page]
-// Returns the most recent PUBLISHED menu (full detail with days + items), plus
+// GET /api/menus/published/months  [no auth — kitchen staff month picker]
+// Lists every PUBLISHED menu as { id, year, month }, oldest first.
+router.get('/published/months', async (req, res) => {
+  try {
+    const months = await sql`
+      SELECT id, year, month FROM menus WHERE status = 'PUBLISHED'
+      ORDER BY year, month
+    `;
+    res.set('Cache-Control', 'no-store');
+    res.json(months);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to fetch published months' });
+  }
+});
+
+// GET /api/menus/published/current[?year=YYYY&month=M]  [no auth — kitchen staff landing page]
+// Returns a PUBLISHED menu (full detail with days + items): the one for
+// year/month when both are given, otherwise the most recent one. Also returns
 // `ingredients`: one entry per distinct recipe on the menu with its stored
 // recipe_ingredients rows (quantity per 100 servings, as recorded — not scaled).
 router.get('/published/current', async (req, res) => {
   try {
-    const [menu] = await sql`
-      SELECT * FROM menus WHERE status = 'PUBLISHED'
-      ORDER BY year DESC, month DESC LIMIT 1
-    `;
+    const hasMonth = req.query.year !== undefined || req.query.month !== undefined;
+    const year = Number(req.query.year);
+    const month = Number(req.query.month);
+    if (hasMonth && !(Number.isInteger(year) && Number.isInteger(month) && month >= 1 && month <= 12)) {
+      return res.status(400).json({ error: 'year and month must both be given; month must be 1–12' });
+    }
+
+    const [menu] = hasMonth
+      ? await sql`
+          SELECT * FROM menus WHERE status = 'PUBLISHED' AND year = ${year} AND month = ${month}
+          LIMIT 1
+        `
+      : await sql`
+          SELECT * FROM menus WHERE status = 'PUBLISHED'
+          ORDER BY year DESC, month DESC LIMIT 1
+        `;
     if (!menu) return res.status(404).json({ error: 'No published menu found' });
 
     const days = await sql`
